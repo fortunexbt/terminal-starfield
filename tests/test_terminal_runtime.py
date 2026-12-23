@@ -98,8 +98,9 @@ class TerminalRuntimeTests(TerminalHarness, unittest.TestCase):
 
     def test_fragmented_mouse_and_quit_restore_mouse_modes(self):
         self.assertIn(b"\x1b[?1003h\x1b[?1006h", self.output)
-        os.write(self.master, b"\x1b[<0;10;")
-        os.write(self.master, b"4M\x1b[<0;10;4m")
+        # A click on empty sky, cut in half on the way.
+        os.write(self.master, b"\x1b[<0;79;")
+        os.write(self.master, b"1M\x1b[<0;79;1m")
         os.write(self.master, b"q")
         self.read_until(b"\x1b[?1003l\x1b[?1006l")
         self.assertEqual(self.process.wait(timeout=20), 0)
