@@ -82,7 +82,7 @@ Between fights you pick your way across a chart of fights, stations, signals and
 |:--|--:|--:|
 | Good reactions, moves power | 64 | 55% (±12.2) |
 | Good reactions, never moves it | 64 | 48% (±12.2) |
-| Slow reactions, never moves it | 32 | 12% (±11.5) |
+| Slow reactions, never moves it | 32 | 13% (±11.5) |
 <!-- balance-table:end -->
 
 The autopilot is a program, so these numbers compare builds of the game with each other. They do not say how often you will win.

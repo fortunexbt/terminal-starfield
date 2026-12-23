@@ -3,9 +3,9 @@
  "hull": "vanguard",
  "first_seed": 1,
  "show": {
-  "Good reactions, moves power": "regular/routes/vanguard",
-  "Good reactions, never moves it": "regular/fixed/vanguard",
-  "Slow reactions, never moves it": "novice/fixed/vanguard"
+  "Moves power": "regular/routes/vanguard",
+  "Never moves it": "regular/fixed/vanguard",
+  "Slow, never moves it": "novice/fixed/vanguard"
  },
  "groups": {
   "regular/routes/vanguard": {

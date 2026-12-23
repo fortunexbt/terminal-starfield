@@ -616,7 +616,8 @@ class App:
         elif run.phase == "battle":
             if not self.quiet:
                 hud.panel(canvas, run, dt)
-                hud.overlay(canvas, run, self.pilot is not None)
+                if not self.paused:
+                    hud.overlay(canvas, run, self.pilot is not None)
             if self.pilot is not None or self.replay is not None:
                 words = "Replay, Esc leaves" if self.replay is not None else "Autopilot, press any key to fly"
                 canvas.centre(1, " {} ".format(words)[:cols], DIM)

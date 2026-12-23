@@ -16,9 +16,11 @@ def read(name):
 def balance():
     data = read("balance.json")
     out = ["| Autopilot | Runs | Finishes the campaign |", "|:--|--:|--:|"]
-    for label, key in data["show"].items():
+    pilots = {"regular/routes": "Good reactions, moves power", "regular/fixed": "Good reactions, never moves it", "novice/fixed": "Slow reactions, never moves it"}
+    for key in data["show"].values():
+        label = pilots[key.rsplit("/", 1)[0]]
         group = data["groups"][key]
-        out.append("| {} | {:,} | {:.0f}% (±{:.1f}) |".format(label, group["runs"], 100 * group["win_rate"], 100 * group["margin"]))
+        out.append("| {} | {:,} | {}% (±{:.1f}) |".format(label, group["runs"], int(100 * group["win_rate"] + 0.5), 100 * group["margin"]))
     return out
 
 

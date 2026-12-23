@@ -38,8 +38,8 @@ function cell({ Painter, main }) {
     const [cx, cy] = where ?? [Math.floor(grid.cols / 2), Math.floor(grid.rows / 2)];
     const across = SPAN;
     const down = SPAN / 2;
-    const left = Math.max(0, Math.min(grid.cols - across, cx - across / 2));
-    const top = Math.max(0, Math.min(grid.rows - down, cy - down / 2));
+    const left = Math.floor(Math.max(0, Math.min(grid.cols - across, cx - across / 2)));
+    const top = Math.floor(Math.max(0, Math.min(grid.rows - down, cy - down / 2)));
     sizeCanvas(canvas);
     const w = canvas.width / across;
     const h = canvas.height / down;
@@ -69,7 +69,7 @@ function cell({ Painter, main }) {
     const code = glyph === ' ' ? '' : `38;2;${grid.ink[i]};${grid.ink[i + 1]};${grid.ink[i + 2]};`;
     words.innerHTML = '';
     const strong = document.createElement('b');
-    strong.textContent = `ESC[${code}48;2;${grid.paper[i]};${grid.paper[i + 1]};${grid.paper[i + 2]}m${glyph === ' ' ? 'a space' : glyph}`;
+    strong.textContent = `ESC[${code}48;2;${grid.paper[i]};${grid.paper[i + 1]};${grid.paper[i + 2]}m${glyph === ' ' ? ' and a space' : glyph}`;
     words.append(`Column ${left + mx + 1}, row ${top + my + 1}, written out in full: `, strong, '. Point at another cell.');
   }
   canvas.addEventListener('pointermove', (event) => {
@@ -121,12 +121,12 @@ function crews({ Grid, Painter, readRun }) {
 }
 
 function odds() {
-  const width = 640;
+  const width = matchMedia('(min-width: 760px)').matches ? 640 : 400;
   const height = 330;
   const groups = Object.entries(balance.show).map(([label, key]) => [label, balance.groups[key]]);
   const colors = ['#ff943f', '#9c6dfa', '#40dbba'];
   const stops = groups[0][1].reached.length;
-  const x = (stop) => 34 + stop / (stops - 1) * (width - 150);
+  const x = (stop) => 34 + stop / (stops - 1) * (width - 158);
   const y = (part) => height - 44 - part * (height - 74);
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
