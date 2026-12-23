@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from terminal_starfield.app import App, Drag, MouseEvent, Release, Settings
-from terminal_starfield.codec import Encoder, Truth
+from terminal_starfield.codec import Encoder
 
 LOG = Path("/home/pyodide/.local/share/terminal-starfield/flight-log.json")
 FPS = 30
@@ -71,8 +71,7 @@ class Cockpit:
         encoder, run = app.encoder, app.run
         error = -1.0
         if self.frames % 6 == 0 and app.canvas is not None and isinstance(encoder, Encoder):
-            left = Truth(app.canvas.image, app.canvas.cols, app.canvas.rows).errors(int.from_bytes(encoder.shown, "little"))
-            error = sum(left) / len(left) / 63.75
+            error = encoder.error(app.canvas)
         heard, app.heard = app.heard[:80], []
         ship = run.ship
         return json.dumps(dict(bytes=encoder.bytes, sent=encoder.sent, error=error, heard=heard, screen=app.screen, phase=run.phase, pilot=app.pilot is not None,

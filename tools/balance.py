@@ -10,7 +10,7 @@ import os
 import statistics
 import sys
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -51,9 +51,23 @@ def main():
     parser.add_argument("--hulls", default="vanguard,wraith,aegis")
     parser.add_argument("--groups", default="regular:1,regular:0", help="skill:routes, comma separated")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--raw", help="add one line per run to this file, to build a long measurement out of short jobs")
+    parser.add_argument("--from-raw", action="store_true", help="fly nothing, summarise --raw")
     parser.add_argument("--out")
     args = parser.parse_args()
     groups = {}
+    if args.from_raw:
+        found = defaultdict(dict)
+        with open(args.raw) as raw:
+            for line in raw:
+                row = json.loads(line)
+                found[row["group"]][row["seed"]] = row
+        for key, rows in sorted(found.items()):
+            groups[key] = summary(list(rows.values()))
+            print("{:<28} {:>5} runs  win {:5.1f}% ±{:.1f}  median {}s  stuck {}".format(
+                key, len(rows), 100 * groups[key]["win_rate"], 100 * groups[key]["margin"], groups[key]["median_seconds"], groups[key]["stuck"]))
+        save(args, groups)
+        return
     with ProcessPoolExecutor(args.workers) as pool:
         for group in args.groups.split(","):
             skill, routes = group.split(":")
@@ -62,11 +76,18 @@ def main():
                 rows = list(pool.map(one, [(s, hull, skill, routes == "1") for s in range(args.first, args.first + args.runs)], chunksize=4))
                 key = "{}/{}/{}".format(skill, "routes" if routes == "1" else "fixed", hull)
                 groups[key] = summary(rows)
+                if args.raw:
+                    with open(args.raw, "a") as raw:
+                        raw.writelines(json.dumps(dict(row, group=key)) + "\n" for row in rows)
                 g = groups[key]
                 print("{:<28} win {:5.1f}% ±{:.1f}  win time {:>4}s  median {:>4}s  score {:>6}  reroutes {:>5}  acc {:.2f}  lost to {}  stuck {}  ({:.0f}s)".format(
                     key, 100 * g["win_rate"], 100 * g["margin"], g["win_seconds"], g["median_seconds"], g["median_score"], g["reroutes"], g["accuracy"],
                     g["lost_to"], g["stuck"], time.time() - started), flush=True)
                 print("   reached", " ".join("{:.0f}".format(100 * v) for v in g["reached"]), flush=True)
+    save(args, groups)
+
+
+def save(args, groups):
     if args.out:
         with open(args.out, "w") as out:
             json.dump(dict(ruleset=RULESET, first_seed=args.first, groups=groups), out, indent=1)

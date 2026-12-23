@@ -92,7 +92,7 @@ class Scene:
         # The view is centred above the controls at the bottom of the screen.
         self.centre_y = self.height * (0.43 if portrait else 0.44)
         self.ship_scale = 1.28 if portrait else 1.0
-        self.reticle = (0.0, 0.0)
+        self.focus: List[Tuple[int, int, int, int]] = []        # cells around the ship and its target
 
     # Geometry
 
@@ -248,8 +248,8 @@ class Scene:
         plate.spin(self.turn)
         pan_x, pan_y = ship_x / FIELD_X * 0.62 + self._jolt[0] / plate.margin_x, ship_y / FIELD_Y * 0.62 + self._jolt[1] / plate.margin_y
         if coarse:
-            # On a slow line whole-pixel steps let most cells stay as they are.
-            pan_x, pan_y = round(pan_x * plate.margin_x) / plate.margin_x, round(pan_y * plate.margin_y) / plate.margin_y
+            # On a slow line the sky moves in whole cells, so the encoder can have the terminal scroll it.
+            pan_x, pan_y = round(pan_x * plate.margin_x) / plate.margin_x, round(pan_y * plate.margin_y / 2) * 2 / plate.margin_y
         if "sky" in layers:
             sky = array("Q", plate.window(pan_x, pan_y).to_bytes(self.size, "little"))
         else:
@@ -434,7 +434,7 @@ class Scene:
         width, height = self.width * 2, self.height
         depth = target.z if target is not None else 46.0
         x, y, near = self.project(ship.x, ship.y, depth)
-        self.reticle = (x, y)
+        self._watch(x, y, max(5.0, target.spec.radius * near * 1.3 if target is not None else 5.0))
         aligned = target is not None and battle.offset < target.spec.radius + 0.85
         color = GUN if aligned else INK
         value = pixel(*(c * (1.25 if aligned else 0.72) for c in color))
@@ -463,6 +463,9 @@ class Scene:
                             if 0 <= px < width and 0 <= py < height:
                                 fine[int(py) * width + int(px)] += lock
 
+    def _watch(self, x: float, y: float, reach: float) -> None:
+        self.focus.append((int(x - reach), int((y - reach) / 2), int(reach * 2) + 1, int(reach) + 1))
+
     def _ship(self, fine, board, battle: Battle, light: Light, dt: float) -> None:
         ship = battle.ship
         ease = min(1.0, dt * 9)
@@ -470,6 +473,8 @@ class Scene:
         self.pitch += (max(-0.4, min(0.4, ship.vy * 0.045)) - self.pitch) * ease
         x, y, near = self.project(ship.x, ship.y, 0.0)
         scale = near * self.ship_scale
+        self.focus = []
+        self._watch(x, y, scale * 1.35)
         model = mesh(ship.spec.id)
         roll = self.bank
         if ship.dash_time > 0:

@@ -77,8 +77,8 @@ class Truth:
 
 
 @lru_cache(maxsize=40000)
-def palette(color: int) -> Tuple[int, int]:
-    """Nearest xterm-256 entry to a colour, and that entry's own colour."""
+def palette(color: int) -> Tuple[int, int, float]:
+    """Nearest xterm-256 entry to a colour, that entry's own colour, and how visible the difference is."""
     r, g, b = color & 255, color >> 8 & 255, color >> 16 & 255
     steps = (0, 95, 135, 175, 215, 255)
     i, j, k = (0 if c < 48 else 1 if c < 115 else min(5, (c - 35) // 40) for c in (r, g, b))
@@ -86,8 +86,11 @@ def palette(color: int) -> Tuple[int, int]:
     grey = max(0, min(23, ((r + 2 * g + b) // 4 - 3) // 10))
     level = 8 + 10 * grey
     if abs(level - r) + 2 * abs(level - g) + abs(level - b) < abs(cube[0] - r) + 2 * abs(cube[1] - g) + abs(cube[2] - b):
-        return 232 + grey, level * 0x010101
-    return 16 + 36 * i + 6 * j + k, cube[0] | cube[1] << 8 | cube[2] << 16
+        number, value = 232 + grey, level * 0x010101
+    else:
+        number, value = 16 + 36 * i + 6 * j + k, cube[0] | cube[1] << 8 | cube[2] << 16
+    # The same step shows more in the dark.
+    return number, value, distance(color, value) * 500 / (r + 2 * g + b + 100)
 
 
 def distance(first: int, second: int) -> int:
@@ -121,9 +124,10 @@ class Encoder:
         self.bytes = self.sent = self.late = 0
         self.worth = 0.35               # error one byte has to remove
         self.turn = 0
+        self.marked = bytearray(count)
         self.unknown: Set[int] = set()  # cells a scroll left blank, in a colour that depends on the terminal
         self.floor = 1                  # the error below which a cell was left alone this frame
-        self.focus: Optional[Tuple[int, int, int, int]] = None      # a block of cells that matters more
+        self.focus: List[Tuple[int, int, int, int]] = []    # blocks of cells that matter more: x, y, width, height
 
     def _follow(self, canvas: Canvas, truth: Truth, errors: bytes, limit: int) -> Tuple[str, bytes]:
         """Motion compensation. When the sky pans, tell the terminal to move what it already has.
@@ -197,11 +201,14 @@ class Encoder:
         aged = int.from_bytes(self.age, "little") + int.from_bytes(wrong.translate(_ONE), "little")
         self.age = (aged & int.from_bytes(wrong, "little") & int.from_bytes(b"\x7f" * count, "little")).to_bytes(count, "little")
         rank = bytearray(errors.translate(_RANK))
-        if self.focus:
-            x, y, width, height = self.focus
+        marked = self.marked = bytearray(count)
+        for x, y, width, height in self.focus:
             x0, x1 = max(0, x), min(cols, x + width)
-            for row in range(max(0, y), min(rows, y + height)):
-                rank[row * cols + x0:row * cols + x1] = rank[row * cols + x0:row * cols + x1].translate(_BOOST)
+            if x1 > x0:
+                for row in range(max(0, y), min(rows, y + height)):
+                    if not marked[row * cols + x0]:
+                        rank[row * cols + x0:row * cols + x1] = rank[row * cols + x0:row * cols + x1].translate(_BOOST)
+                    marked[row * cols + x0:row * cols + x1] = b"\x01" * (x1 - x0)
         half = int.from_bytes(b"\x7f" * count, "little")
         summed = (int.from_bytes(rank, "little") >> 1 & half) + (int.from_bytes(self.age.translate(_aging(self.AGE)), "little") & half)
         rank = bytearray(summed.to_bytes(count, "little"))
@@ -214,6 +221,11 @@ class Encoder:
         for index in self.unknown:
             rank[index] = 255
         return rank
+
+    def error(self, canvas: Canvas) -> float:
+        """Average difference between what the terminal shows and the picture, 0 to 1."""
+        left = Truth(canvas.image, self.cols, self.rows).errors(int.from_bytes(self.shown, "little"))
+        return sum(left) / len(left) / 255.0
 
     def encode(self, canvas: Canvas, budget: int = 0) -> str:
         """The string to write. With a budget it is never longer than that many bytes."""
@@ -251,7 +263,7 @@ class Encoder:
         near_pair, near_flat = worth * self.K[0], worth * self.K[1]
         near_index = worth * self.K[2]
         flat = worth * self.K[3]
-        image, shown, chars = canvas.pixels, self.shown_pixels, canvas.chars
+        image, shown, chars, marked = canvas.pixels, self.shown_pixels, canvas.chars, self.marked
         inks, width = canvas.inks, canvas.width
         shown_chars, shown_inks = self.shown_chars, self.shown_inks
         age, unknown = bytearray(self.age), self.unknown
@@ -269,6 +281,7 @@ class Encoder:
             a = row * 2 * width + column * 2
             b = a + width
             piece = ""
+            care = 0.3 if marked[index] else 1.0
             if index != expected:
                 gap = index - expected
                 if 0 < gap <= column and expected > 0:
@@ -278,6 +291,7 @@ class Encoder:
             char = chars[index]
             p, q, r, s = image[a], image[a + 1], image[b], image[b + 1]
             run = 1
+            bright = 1.0
             if char:
                 front, back, mask = inks[index], p, -1
             elif p == q == r == s:
@@ -291,13 +305,14 @@ class Encoder:
                 low, high = min(lp, lq, lr, ls), max(lp, lq, lr, ls)
                 front = back = _mean4(p, q, r, s)
                 mask = 0
+                bright = 0.35 + high / 700
                 # A split costs a second colour. It has to earn it.
-                if (high - low) * 2 > flat:
+                if (high - low) * 2 > flat * care:
                     middle = (low + high) >> 1
                     mask = (lp > middle) | (lq > middle) << 1 | (lr > middle) << 2 | (ls > middle) << 3
                     if mask:
                         front, back = _MEANS[mask](p, q, r, s)
-            if not mask and column + 1 < cols and worth > 1.0:
+            if not mask and care == 1.0 and column + 1 < cols and worth > 1.0:
                 # Carry the colour on over neighbours it improves. Each costs one byte.
                 red, green, blue = back & 255, back >> 8 & 255, back >> 16
                 last = index + min(reach, cols - column) - 1
@@ -317,21 +332,22 @@ class Encoder:
                 if run > 1:
                     back = red // run | green // run << 8 | blue // run << 16
             # Pens. A split can be drawn either way round, whichever reuses more of what is set.
+            near = (near_pair if mask > 0 else near_flat) * care * bright
             if mask > 0 and ink >= 0 and paper >= 0:
-                straight = (distance(front, ink) > near_pair) + (distance(back, paper) > near_pair)
-                if straight and (distance(back, ink) > near_pair) + (distance(front, paper) > near_pair) < straight:
+                straight = (distance(front, ink) > near) + (distance(back, paper) > near)
+                if straight and (distance(back, ink) > near) + (distance(front, paper) > near) < straight:
                     front, back, mask = back, front, 15 - mask
             codes = ""
             if mask != 0 and char != 32:
-                if ink < 0 or (distance(front, ink) > near_pair if mask > 0 else front != ink):
-                    number, value = palette(front)
-                    if only_palette or (mask > 0 and distance(front, value) <= near_index):
+                if ink < 0 or (distance(front, ink) > near if mask > 0 else front != ink):
+                    number, value, off = palette(front)
+                    if only_palette or (mask > 0 and off <= near_index):
                         codes, ink = "38;5;%d" % number, value
                     else:
                         codes, ink = "38;2;%d;%d;%d" % (front & 255, front >> 8 & 255, front >> 16), front
-            if paper < 0 or distance(back, paper) > (near_flat if mask == 0 else near_pair):
-                number, value = palette(back)
-                if only_palette or distance(back, value) <= near_index:
+            if paper < 0 or distance(back, paper) > near:
+                number, value, off = palette(back)
+                if only_palette or off <= near_index:
                     more, paper = "48;5;%d" % number, value
                 else:
                     more, paper = "48;2;%d;%d;%d" % (back & 255, back >> 8 & 255, back >> 16), back
@@ -420,7 +436,7 @@ _MEANS = (None,) + tuple(_splitter(mask) for mask in range(1, 15))
 _NONZERO = b"\x00" + b"\xff" * 255
 _ONE = b"\x00" + b"\x01" * 255
 _RANK = bytes(range(256))
-_BOOST = bytes(min(255, index * 3) for index in range(256))
+_BOOST = bytes(min(255, index * 5 // 2) for index in range(256))
 
 
 @lru_cache(maxsize=8)

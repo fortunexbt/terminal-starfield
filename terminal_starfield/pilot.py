@@ -192,6 +192,8 @@ class Pilot:
         elif share < 0.3:
             # Too soon after a hit for the shield to recover, so do not get hit again.
             goal = {ENGINES: 4, SENSORS: 2, SHIELDS: 1, GUNS: 1}
+        elif boss and share < 0.75:
+            goal = {SHIELDS: 3, GUNS: 2, ENGINES: 2, SENSORS: 1}
         elif boss or battle.offset < 2.2 or ship.heat > 72:
             goal = {GUNS: 4, ENGINES: 2, SHIELDS: 1, SENSORS: 1}
         elif marks >= 4:

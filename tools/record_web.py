@@ -18,13 +18,13 @@ sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.
 from codec_bench import HalfBlocks, compare, frames  # noqa: E402
 from terminal_starfield.app import App, Settings  # noqa: E402
 from terminal_starfield.canvas import Canvas  # noqa: E402
-from terminal_starfield.codec import Encoder, Truth  # noqa: E402
+from terminal_starfield.codec import Encoder  # noqa: E402
 from vt import Terminal  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "public", "run")
 FPS = 30
-OPENING = dict(wide=(144, 44), tall=(46, 40))
-SEED, SPEED, SKIP, SECONDS, EVERY = 5, 64, 150, 34, 6
+OPENING = dict(wide=(132, 40), tall=(46, 40))
+SEED, SPEED, SKIP, SECONDS, EVERY = 5, 128, 150, 30, 6
 
 
 def write(name, header, parts):
@@ -59,8 +59,7 @@ def opening(name):
         parts.append(app.frame(1 / FPS, cols, rows, 0 if index == SKIP else SPEED * 1000 // FPS))
         sizes.append(len(parts[-1].encode()))
         if len(sizes) % EVERY == 1:
-            left = Truth(app.canvas.image, cols, rows).errors(int.from_bytes(app.encoder.shown, "little"))
-            errors.append(round(sum(left) / len(left) / 63.75, 4))
+            errors.append(round(app.encoder.error(app.canvas), 4))
         if index == SKIP:
             poster(name, app.encoder, cols, rows)
     write(name, dict(cols=cols, rows=rows, seed=SEED, hull="vanguard", skill="expert", skip=SKIP, speed=SPEED, bytes=sizes, errors=errors, every=EVERY), parts)

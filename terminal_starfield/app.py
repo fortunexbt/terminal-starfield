@@ -641,9 +641,9 @@ class App:
         """Advance and return what to write to the terminal."""
         self.advance(dt)
         canvas = self.draw(cols, rows, dt, coarse)
-        if isinstance(self.encoder, Encoder) and self.scene is not None and self.run.phase == "battle":
-            x, y = self.scene.reticle
-            self.encoder.focus = (int(x) - cols // 6, int(y / 2) - rows // 6, cols // 3, rows // 2)
+        if isinstance(self.encoder, Encoder):
+            # The ship and whoever it faces stay sharp when there are few bytes to go round.
+            self.encoder.focus = self.scene.focus if self.scene is not None and self.run.phase == "battle" else []
         return self.encoder.encode(canvas, budget)
 
     def repaint(self) -> None:

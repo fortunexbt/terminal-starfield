@@ -206,16 +206,33 @@ def main():
     parser.add_argument("--speeds", default="8,16,32,64,128,256,0", help="KB/s, 0 for no limit")
     parser.add_argument("--encoders", default="coded,half,turn,braille")
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--raw", help="add one line per result to this file, to build a long measurement out of short jobs")
+    parser.add_argument("--from-raw", action="store_true", help="measure nothing, summarise --raw")
     parser.add_argument("--out")
     args = parser.parse_args()
     cols, rows = map(int, args.size.split("x"))
     speeds, names = [int(s) for s in args.speeds.split(",")], args.encoders.split(",")
+    if args.from_raw:
+        with open(args.raw) as raw:
+            found = [json.loads(line) for line in raw]
+        args.seeds = ",".join(map(str, sorted({row["seed"] for row in found})))
+        summarise(args, speeds, names, found)
+        return
     jobs = [(int(seed), cols, rows, args.skip, args.frames, [speed], names) for seed in args.seeds.split(",") for speed in speeds]
-    groups = defaultdict(list)
+    found = []
     with ProcessPoolExecutor(args.workers) as pool:
         for rows_ in pool.map(trial, jobs):
-            for row in rows_:
-                groups[row["speed"], row["encoder"]].append(row)
+            found += rows_
+    if args.raw:
+        with open(args.raw, "a") as raw:
+            raw.writelines(json.dumps(row) + "\n" for row in found)
+    summarise(args, speeds, names, found)
+
+
+def summarise(args, speeds, names, found):
+    groups = defaultdict(list)
+    for row in found:
+        groups[row["speed"], row["encoder"]].append(row)
     table = []
     print("{:>7}  {:<8} {:>7} {:>6} {:>9} {:>9} {:>6} {:>6} {:>5}".format("KB/s", "encoder", "PSNR", "SSIM", "bytes", "biggest", "fps", "ms", "over"))
     for speed in speeds:

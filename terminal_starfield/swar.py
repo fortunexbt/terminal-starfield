@@ -101,10 +101,12 @@ def develop(image: int, width: int, height: int, size: int) -> bytes:
     two channels, so a hot red core turns pink and then white the way film does.
     """
     lanes = width * height * 4
-    image = clamp_lanes(image, lanes, 11)
+    # Whole-frame flashes light every lane. The spare one has to leave here empty: readers take a
+    # pixel's top bits as its blue.
+    color = _color_lanes(width * height)
+    image = clamp_lanes(image & color, lanes, 11)
     hot = above(image, lanes, 208)
     spill = share(hot, lanes, 3)
-    color = _color_lanes(width * height)
     image = image - (hot - share(hot, lanes, 3)) + ((spill << 16) + (spill >> 16) & color)
     return clamp_lanes(image, lanes, 8).to_bytes(size, "little")[0::2]
 
