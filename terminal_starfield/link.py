@@ -14,6 +14,9 @@ from typing import Deque, Optional, Tuple
 PROBE = "\x1b[6n"
 FASTEST = 6_000_000.0            # bytes per second; past this the budget stops mattering
 SLOWEST = 1_500.0
+OPENING = 3_000                  # bytes in the first frame, which measures the line
+MUTE = 3.0                       # seconds without any answer before giving up on getting one
+LEAST = 300                      # a frame smaller than this is not worth sending
 
 
 class Pacer:
@@ -25,13 +28,14 @@ class Pacer:
         self.probes: Deque[Tuple[float, int]] = deque()
         self.sent = self.acked = 0
         self.best_trip: Optional[float] = None
-        self.best_age = 0.0
+        self.window, self.older, self.newer = 0.0, 1e9, 1e9
         self.trip = 0.0
         self.delivered = 0.0            # measured bytes per second
         self.last_ack: Optional[Tuple[float, int]] = None
         self.answers = 0
         self.held_back = 0.0            # last time the rate was cut
         self.starting = True
+        self.credit, self.asked = 0.0, 0.0
 
     @property
     def blind(self) -> bool:
@@ -45,16 +49,24 @@ class Pacer:
     def budget(self, now: float, frame: float) -> int:
         """Bytes the next frame may use. 0 means send nothing yet."""
         if self.blind:
-            # Nothing is known, so send modest frames and stop altogether if answers never catch up.
-            if len(self.probes) > 90:
-                self.probes.clear()
-            return max(1200, int(min(self.rate, self.ceiling) * frame))
+            # Nothing is known yet. One small frame goes out and its answer says how to go on: sending more
+            # first would put seconds of picture into a slow line that can never be taken back.
+            if not self.probes:
+                return OPENING
+            if now - self.probes[0][0] < MUTE:
+                return 0
+            return max(1200, int(self.rate * frame))      # a terminal that never answers
+        # On a very slow line the share of a single frame is too small to draw anything with. Skipped frames
+        # save theirs up, so the picture updates less often instead of stopping.
+        self.credit = min(self.credit + self.rate * max(0.0, now - self.asked), max(self.rate * frame * 1.6, LEAST * 2.0))
+        self.asked = now
         slack = (self.best_trip or 0.0) + 0.05 + frame
-        room = self.rate * slack - self.waiting
-        return max(0, int(min(room, self.rate * frame * 1.6)))
+        room = max(self.rate * slack, LEAST * 2.0) - self.waiting
+        return max(0, int(min(room, self.credit)))
 
     def wrote(self, now: float, size: int) -> None:
         self.sent += size
+        self.credit -= size
         self.probes.append((now, self.sent))
 
     def answered(self, now: float, limited: bool = True) -> None:
@@ -64,9 +76,14 @@ class Pacer:
         then, position = self.probes.popleft()
         self.answers += 1
         trip = now - then
+        if self.answers == 1:
+            self.rate = min(self.ceiling, max(SLOWEST, 1.5 * position / max(trip, 0.002)))
         self.trip = trip if self.answers == 1 else self.trip + (trip - self.trip) * 0.3
-        if self.best_trip is None or trip < self.best_trip or now - self.best_age > 12.0:
-            self.best_trip, self.best_age = trip, now
+        # The shortest trip of this window and the last, so one busy moment cannot become the baseline.
+        if now - self.window > 10.0:
+            self.window, self.older, self.newer = now, self.newer, trip
+        self.newer = min(self.newer, trip)
+        self.best_trip = min(self.older, self.newer)
         if self.last_ack is not None and now - self.last_ack[0] > 0.004:
             pace = (position - self.last_ack[1]) / (now - self.last_ack[0])
             self.delivered = pace if not self.delivered else self.delivered + (pace - self.delivered) * 0.25
@@ -84,27 +101,3 @@ class Pacer:
             self.rate *= 1.35 if self.starting else 1.03
         self.rate = min(self.rate, self.ceiling)
 
-
-class Line:
-    """A connection of known speed. Bytes wait in it, and what has not arrived is latency.
-
-    `room()` is what a frame may cost without the queue growing past `slack` seconds.
-    """
-
-    def __init__(self, bytes_per_second: float, slack: float = 0.05) -> None:
-        self.rate, self.slack = float(bytes_per_second), slack
-        self.queued = 0.0
-
-    def tick(self, seconds: float) -> None:
-        self.queued = max(0.0, self.queued - self.rate * seconds)
-
-    def room(self, seconds: float) -> int:
-        """Budget for one frame of this duration."""
-        return max(0, int(self.rate * (self.slack + seconds) - self.queued))
-
-    @property
-    def clear(self) -> bool:
-        return self.queued <= 0.0
-
-    def send(self, size: int) -> None:
-        self.queued += size

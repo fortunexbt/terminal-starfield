@@ -249,6 +249,8 @@ def summarise(args, speeds, names, found):
         with open(args.out, "w") as out:
             json.dump(dict(size=args.size, seeds=args.seeds, frames=args.frames, fps=FPS, rows=table), out, indent=1)
             out.write("\n")
+    if any(line["over"] for line in table):
+        raise SystemExit("a frame went over its budget")
 
 
 if __name__ == "__main__":

@@ -1,18 +1,33 @@
 # Changelog
 
-## Unreleased
+## 5.0.0
+
+The game, the renderer and the page are new. Logs from version 4 still open.
+
+### Added
+
+- An encoder that keeps every frame inside a byte budget and spends the bytes where the picture is most wrong
+- The game measures the speed of your line from cursor reports and sets that budget itself. `--link` caps it and `L` shows it
+- Lit planets with rings, nebulae and shaded hulls in quarter-cell pixels
+- Power routing between sensors, shields, engines and guns during a fight
+- Three factions with their own tactics, and three flagships with three phases each
+- A chart with stations, debris fields and signals that ask you something
+- Marks, a hangar, starting fits and five depths
+- `--daily`, one shared run a day
+- Flight files: `--replay`, `--verify` and `--cast` for asciinema
+- Key releases in terminals with the kitty keyboard protocol
+- `tools/codec_bench.py` and `tools/balance.py`
 
 ### Changed
 
-- Weapons shed heat at 48 per second and come back online at 60, so sustained fire overheats after a few seconds and the lockout lasts about one
-- Hulls draw larger and grow as they close, and their hit radius widens to match (0.055, flagships 0.12)
-- Kills flash white, throw a shock ring and sparks that cool to red, and float the points scored
-- Photons fire as twin beams from the gun ports that converge on the sight, then streak away
-- Close plasma bolts are bracketed, and shield hits jolt the view and redden the screen edges
-- The combat HUD separates labels, meters and values, the heat meter warms as it fills, and key names stand out in the control line
-- Planets shade with block characters in Unicode terminals
-- Up to one more hostile is on screen at a time in each sector
-- The browser build opens on a live autopilot run; any key or click hands the ship to the player
+- The simulation runs at 60 Hz and gives the same result on every machine
+- The mouse is on by default. `--no-mouse` turns it off
+- The web page opens on a recorded run, and Python takes it over in the middle
+
+### Removed
+
+- Voyage, `--stars`, `--theme` and `--state-snapshot`
+- xterm.js
 
 ## 4.0.0 — Odyssey
 

@@ -1,42 +1,19 @@
-<div align="center">
- 
-<pre>
- ███████╗████████╗ █████╗ ██████╗ ███████╗██╗███████╗██╗     ██████╗
- ██╔════╝╚══██╔══╝██╔══██╗██╔══██╗██╔════╝██║██╔════╝██║     ██╔══██╗
- ███████╗   ██║   ███████║██████╔╝█████╗  ██║█████╗  ██║     ██║  ██║
- ╚════██║   ██║   ██╔══██║██╔══██╗██╔══╝  ██║██╔══╝  ██║     ██║  ██║
- ███████║   ██║   ██║  ██║██║  ██║██║     ██║███████╗███████╗██████╔╝
- ╚══════╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝╚═════╝
-                       R O G U E  //  4.0 ODYSSEY
-</pre>
+# Terminal Starfield
 
-**A seeded space-combat roguelite rendered in your terminal.**
+A space roguelite drawn with text. It is written in Python with no dependencies, and it stays playable when the line between you and the machine is slow.
 
-**[Play it in your browser](https://terminal-starfield.vercel.app)** · the real Python game, running on Pyodide
+[Play it in your browser](https://terminal-starfield.vercel.app). It is the same Python, running on Pyodide.
 
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-48eeff)](https://www.python.org/)
-[![zero dependencies](https://img.shields.io/badge/runtime_dependencies-zero-9c6cff)](pyproject.toml)
-[![tests](https://github.com/fortunexbt/terminal-starfield/actions/workflows/test.yml/badge.svg)](https://github.com/fortunexbt/terminal-starfield/actions/workflows/test.yml)
-[![MIT](https://img.shields.io/badge/license-MIT-ffc44a)](LICENSE)
+![A ship fighting beside a ringed planet, drawn with coloured block characters](https://raw.githubusercontent.com/fortunexbt/terminal-starfield/main/docs/flight.png)
 
-</div>
-
-[![The browser build at terminal-starfield.vercel.app, mid-combat](docs/web-demo.webp)](https://terminal-starfield.vercel.app)
-
-**Starfield Rogue 4.0 — Odyssey** combines projected 3D flight, three ship loadouts, branching sector routes, and upgrade drafts. Line up contacts in the centered sight, manage weapon heat, and move away from committed plasma strikes.
-
-Odyssey adds shaded planetary worlds, orbital rings and ruins, distinct flagship hulls, automatic primary fire, optional mouse controls, paid refit services, a ship systems inventory, and a demonstration pilot. The renderer uses procedural geometry, ANSI color, and optional Braille subcells; `--ascii` provides a complete ASCII fallback.
-
-Python 3.9+ is required. There are **zero runtime dependencies**.
-
-## Install and launch
+## Fly it
 
 ```bash
-pipx install terminal-starfield
+pipx install git+https://github.com/fortunexbt/terminal-starfield
 starfield
 ```
 
-Or run it from a clone without installing anything:
+Or from a clone, with nothing to install:
 
 ```bash
 git clone https://github.com/fortunexbt/terminal-starfield.git
@@ -44,209 +21,115 @@ cd terminal-starfield
 python3 starfield.py
 ```
 
-Use a modern macOS or Linux terminal, or Windows Terminal through WSL. Interactive play requires a TTY. A monospaced font with box-drawing, block-shading, and Braille glyphs shows the full artwork; use `--ascii` when those glyphs are unavailable.
+You need Python 3.9 or newer on macOS or Linux, or Windows through WSL. Any terminal with 256 colours works, and 24-bit colour looks better. `--ascii` uses plain ASCII characters, and `--no-color` or the `NO_COLOR` variable removes the colour.
 
-To install from a clone, use `python3 -m pip install .`.
+## Why it plays over a slow line
 
-![Odyssey flight with a procedural world and projected combat](https://raw.githubusercontent.com/fortunexbt/terminal-starfield/main/docs/odyssey-flight.png)
+A full-colour picture of 120 by 36 cells costs tens of kilobytes. At 30 pictures a second that is more than many ssh links carry, so terminal games either look plain or fall seconds behind your hands.
 
-## Choose a run
+At any line speed you set, no frame here exceeds its byte budget, and at the same budget the picture is closer to the true render than half-block or Braille drawing. The encoder in [`codec.py`](terminal_starfield/codec.py) does it like this:
 
-| Mode | Flight plan | Direct launch |
+1. It keeps a copy of what your terminal shows and compares it with the new picture, a quarter of a cell at a time.
+2. It ranks the cells by how wrong they look, how long they have waited and whether they are near your ship or its target.
+3. It writes each cell in the cheapest form that is close enough: two colours split by a block character, a run of spaces, a colour that is already set, or a palette entry. When bytes are short, close enough gets looser.
+4. When the sky slides sideways it asks the terminal to scroll what it already has.
+5. It stops before the budget runs out.
+
+Over ssh the game asks your terminal for its cursor position after every frame (`CSI 6n`). The answer comes back when the frame has been drawn, so the game measures the real speed of the line and sets its own budget. Press `L` to watch it. `--link 16` caps it at 16 KB/s.
+
+<!-- codec-table:start -->
+<!-- codec-table:end -->
+
+To repeat the measurement:
+
+```bash
+python3 tools/codec_bench.py
+```
+
+## The game
+
+Three sectors, each held by one faction, each ending at a flagship. A run takes about seven minutes in the cockpit.
+
+| Who | How they fight | What helps |
 |:--|:--|:--|
-| **Campaign** | 15 waves across three sectors, ending with the third flagship | `--mode campaign` |
-| **Endless** | Continuing waves and sector progression; flagship profiles repeat | `--mode endless` |
-| **Zen Drift** | Steerable starfield without the combat HUD | `--zen` or `--mode zen` |
-| **Voyage** | Capture signals, avoid debris, and build a chain | `--mode voyage` |
+| Wreckers | Dive, fire, and break off when you aim at them. Hookships steal your salvage and run. | Power to guns |
+| The Line | Hold formation and fire one volley with one gap in it. A Warden shields the rest. | Power to sensors |
+| The Choir | Fire at where you are about to be. Leeches knock out a system. | Power to engines |
 
-The flight deck offers Campaign, Endless, and Zen Drift. Start Voyage directly with its command-line option. In Zen and Voyage, **Space** boosts and **Z** toggles Zen Drift.
+Your reactor feeds four systems, and you move its power while you fight.
 
-## Choose a ship
+| Key | System | More power gives you |
+|:--|:--|:--|
+| `1` | Sensors | More warning before a shot lands, and a faster seeker lock |
+| `2` | Shields | A bigger shield that comes back sooner |
+| `3` | Engines | More speed and a quicker dash |
+| `4` | Guns | More shots and less heat |
 
-Use **A/D** or **left/right** to select a hull on the flight deck, then **W/S** or **up/down** to select a mode and **Enter** to launch. **F** sets automatic primary fire before departure.
-
-| Hull | Starting shields | Photon damage / cooldown | Nova damage / cooldown | Starting seekers |
-|:--|--:|:--|:--|--:|
-| **Vanguard** | 100 | 1 / 0.19s | 2 / 9s | 3 |
-| **Wraith** | 70 | 1.5 / 0.15s | 2 / 9s | 2 |
-| **Aegis** | 150 | 1 / 0.26s | 4 / 7s | 4 |
-
-Vanguard is the balanced interceptor. Wraith trades shields for faster, stronger photons with more heat per shot. Aegis has the largest shield reserve and stronger nova, with slower primary fire. These are starting values; upgrades and the active route change the effective build.
-
-## Fly and fight
-
-Steering moves the flight vector through the projected scene. The reticle shows primary alignment, while **LOCK** indicates that the selected target is inside the seeker cone. Off-axis markers point toward contacts outside the viewport.
-
-- **Photons** fire down the sight with a narrow alignment assist. Shots build heat; overheated weapons must cool. A Space press is briefly buffered when the weapon is nearly ready.
-- **Automatic fire** uses the same primary weapon and heat rules. It fires only while a target is aligned; the pilot still steers and evades.
-- **Seekers** home toward the selected target when it is inside the lock cone and ammunition is available.
-- **Nova** costs 35 energy, clears nearby plasma, and damages close enemies.
-- **Boost** spends energy to increase speed. Kills build the score multiplier; damage resets the chain.
-- **Salvage** supplies shield repairs, energy, seekers, and credits. Remaining pickups are banked when a wave clears.
-- **Grazes** reward near misses from hostile fire with score. Event Horizon upgrades also recharge energy.
-
-### Combat controls
-
-| Control | Action |
+| Key | Action |
 |:--|:--|
-| **W A S D** | Steer the flight vector |
-| **↑ / ↓** | Increase / decrease throttle |
-| **← / →** | Alternate horizontal steering |
-| **Space** | Request a photon shot; resume when paused |
-| **F** | Toggle automatic primary fire |
-| **M** | Launch a seeker |
-| **E** | Trigger nova |
-| **B** | Boost |
-| **I** | Open or close ship systems; inspect installed upgrades and effective weapon values |
-| **H / ?** | Open or close the flight manual |
-| **P** | Pause or resume |
-| **R** | Restart with the same seed and selected ship |
-| **T / C** | Toggle trails / cycle color theme |
-| **[ / ]** | Change star density during flight; **1–5** also set it in free flight |
-| **Esc** | Close an overlay or resume; return to the flight deck from a debrief |
-| **Q** | Exit |
+| `W A S D`, arrows or mouse | Fly |
+| `Space` or left button | Fire. `T` lets the guns fire on their own |
+| `F` | Dash |
+| `Q` or right button | Launch a seeker |
+| `E` | Nova, when it is charged |
+| `5` | Spread the power evenly |
+| `P` | Pause, and read the manual |
+| `L` | Show the speed of the line |
 
-The manual and systems inventory suspend simulation. The inventory is also available during refit. Route and upgrade screens use the number keys for their choices, so in campaign and endless runs **1–5** never change star density.
+Between fights you pick your way across a chart of fights, stations, signals and debris fields. Signals ask a question and the answers have different costs. Finished runs earn marks, which buy modules and starting fits, and winning opens a harder depth.
 
-### Optional mouse controls
+![The chart of a sector with its stops and routes](https://raw.githubusercontent.com/fortunexbt/terminal-starfield/main/docs/chart.png)
 
-```bash
-python3 starfield.py --mode campaign --mouse --auto-fire
-```
+`starfield --daily` is one shared run a day, with the same sky and the same ship for everyone and no unlocks.
 
-In a terminal that supports SGR mouse reporting, pointer position steers the flight vector, the left button requests a primary shot, the right button launches a seeker, and the wheel changes throttle. Aim with the centered sight: the pointer controls steering rather than selecting a target under the cursor. Mouse reporting is enabled only with `--mouse` and disabled when the terminal session exits.
+### How hard it is
 
-## Refit between waves
+<!-- balance-table:start -->
+<!-- balance-table:end -->
 
-A cleared wave restores 12 shield, up to the hull's maximum, and offers three upgrade cards. Choose **1**, **2**, or **3** for one free installation and departure. Each card shows its rank and effect change.
+The autopilot is a program, so these numbers compare builds of the game with each other. They do not say how often you will win.
 
-Spend credits on services **before** selecting the free upgrade:
+## Flights you can share
 
-| Key | Service | Cost | Effect |
-|:--:|:--|--:|:--|
-| **4** | Field Repair | 12 | Restore up to 30 shield |
-| **5** | Seeker Crate | 10 | Add up to 3 seekers, capped at 12 |
-| **6** | Reroute Draft | 8, then 16 | Replace the offered draft; at most twice per wave |
-
-Unavailable services do not spend credits. Installing an upgrade leaves the refit screen; the final Campaign victory goes directly to the debrief.
-
-Build options include photon damage, cooldown, extra lanes, piercing, maximum shields, nova cooldown, seeker fabrication, cooling, and score yield. Capped upgrades leave the draft pool when maxed. Fabricators supply three seekers per installed rank at the start of each wave, up to twelve.
-
-Odyssey adds four more upgrade paths:
-
-| Upgrade | Effect per installed rank | Rank cap |
-|:--|:--|--:|
-| **Siphon Array** | Kills restore 2 shield | 3 |
-| **Event Horizon** | Grazes restore 8 energy | 2 |
-| **Arc Relay** | Seeker kills arc 2 damage to nearby contacts | 2 |
-| **Nova Echo** | Each nova use fabricates 1 seeker | 1 |
-
-## Choose the next sector
-
-Campaign starts at **Pale Meridian**, with standard modifiers. After the flagships on waves 5 and 10, finish the refit and choose a destination with **1**, **2**, or **3**. A short jump transition leads into the next sector. Endless offers the same route choice after each flagship.
-
-| Destination | Risk | Benefit |
-|:--|:--|:--|
-| **Ember Forge** | +25% weapon heat | +60% score and credit salvage |
-| **Ion Veil** | +25% hostile plasma speed | −30% weapon heat |
-| **Titan Graveyard** | +25% enemy hull | An extra 12 shield restored after each wave |
-
-The chosen route supplies the active modifiers and scenery until another route is selected. Repairs remain capped by maximum shield.
-
-## Read the threat
-
-Scouts dive inward, hunters strafe and commit aimed plasma shots, and frigates apply slower pressure with a three-lane volley. Flagships hold engagement depth and change attack phase as their hull falls.
-
-![Odyssey flagship with shaded hull planes and committed impact markers](https://raw.githubusercontent.com/fortunexbt/terminal-starfield/main/docs/odyssey-boss.png)
-
-| Flagship | Phase 1 | Phase 2 | Phase 3 |
-|:--|:--|:--|:--|
-| **The Null Engine** | Lance | Fan | Crossfire |
-| **Archon Prime** | Hammer | Gates | Crucible |
-| **Void Seraph** | Halo | Spiral | Crown |
-
-Warning marks show the committed impact positions at the player collision plane. The aim, phase, and pattern are latched before firing; damaging a boss into another phase does not rewrite the volley already being advertised. Steering moves the marked positions relative to the sight. Evade the marked lanes and use the recovery interval to line up another attack.
-
-## Launch options and previews
+The simulation runs in fixed steps of 1/60 s and uses only arithmetic that gives the same answer on every machine. A run is its seed plus the commands you gave, so press `S` at the end and you get a small text file that flies the whole run again.
 
 ```bash
-# Start an Endless run with automatic primary fire
-python3 starfield.py --mode endless --ship wraith --auto-fire --stars 650 --theme 2 --fps 90
-
-# Start a known seed with the selected hull
-python3 starfield.py --mode campaign --ship aegis --seed 7
-
-# Watch a demonstration pilot; any key returns to the flight deck, Q exits
-python3 starfield.py --demo --seed 7
-
-# Original signal-and-debris flight
-python3 starfield.py --mode voyage
-
-# Quiet starfield
-python3 starfield.py --zen
-
-# Deterministic, non-interactive visual fixtures
-python3 starfield.py --snapshot 100x34 --seed 7 --no-color
-python3 starfield.py --snapshot 100x34 --snapshot-screen boss --seed 7
-python3 starfield.py --snapshot 80x24 --snapshot-screen route --ascii --no-color
-
-# A deterministic state fixture as JSON
-python3 starfield.py --state-snapshot --snapshot-screen systems --seed 7
-
-# ASCII glyphs without color
-python3 starfield.py --ascii --no-color
+starfield --verify last.flight                     # fly it again and check the score
+starfield --replay last.flight                     # watch it
+starfield --replay last.flight --cast last.cast    # turn it into an asciinema recording
 ```
 
-`--demo` supports Campaign and Endless and never records a demonstration run. It uses a pilot driving the simulation, so encounters still resolve through gameplay. It does not guarantee a winning run.
+Finished runs go into `~/.local/share/terminal-starfield/flight-log.json`. Logs from version 4 still open. `--records` prints yours and `--no-record` turns it off.
 
-`--snapshot-screen` supports `playing`, `title`, `upgrade`, `game_over`, `victory`, `route`, `jump`, `boss`, and `systems`. Snapshots construct preview states and exit; they do not attach to an existing interactive session or read or write flight records. JSON includes route history and choices, target alignment and lock, weapon state, services, run statistics, and committed boss attack information.
-
-Run `python3 starfield.py --help` for all options. Frame output supports exact dimensions from **20×8** upward, four color themes, and ASCII-only rendering. `NO_COLOR` also disables color.
-
-## Seeds and flight records
-
-Simulation advances in fixed **120 Hz** steps; rendering has a separately configurable frame rate. Combat and cosmetic stars use separate random generators, so changing star density or theme does not consume combat randomness. The same ruleset, seed, hull, and inputs at the same simulation times reproduce a run. Different choices can change later random outcomes. A seed is not a saved input replay, and an older ruleset can produce a different run.
-
-Completed Campaign and Endless flights save mode, ship, seed, outcome, score, kills, wave, best chain, and duration. Odyssey entries also include the game ruleset version, route history (up to the last 32 stops), accuracy, grazes, and bosses defeated. Older logs remain readable. The debrief shows run statistics, route journey, the installed build, and record status; the title shows the personal best and recorded flight count.
-
-Abandoned runs, demos, Zen, Voyage, and snapshots do not count. Records are local to the machine.
+## Stills
 
 ```bash
-python3 starfield.py --records                         # inspect local history as JSON
-python3 starfield.py --no-record                       # disable log reads and writes
-python3 starfield.py --record-file ./my-flights.json    # choose a different location
+starfield --snapshot 120x36
+starfield --snapshot 100x34 --snapshot-screen boss --seed 7
 ```
 
-The default path is `$XDG_DATA_HOME/terminal-starfield/flight-log.json`, or `~/.local/share/terminal-starfield/flight-log.json`. The log retains the latest 30 completed flights, the all-time best, and the total count. Writes are atomic and serialized across sessions. An unreadable or malformed log is preserved and reported as unavailable while play continues.
+`--snapshot-screen` takes `playing`, `title`, `chart`, `draft`, `event`, `station`, `boss`, `debrief`, `hangar` or `manual`. The same options always print the same frame.
 
-## Browser build
+## The web page
 
-[terminal-starfield.vercel.app](https://terminal-starfield.vercel.app) runs the unmodified `terminal_starfield` package on [Pyodide](https://pyodide.org) inside a Web Worker. [`web/src/web_tty.py`](web/src/web_tty.py) stands in for the terminal session: it feeds bytes from [xterm.js](https://xtermjs.org) to the game's `KeyDecoder`, advances the same `Flight` loop the TTY runtime uses, and returns the ANSI frame for xterm.js to draw. Vite bundles the Python sources into the worker at build time, so a change to the game ships to the browser on the next deploy.
+The page in [`web`](web) opens on a recording of a real run, stored as the exact terminal text the engine wrote. While it plays, Python loads in a worker and flies the same run from its seed to a frame just ahead. When the recording reaches that frame, the live game carries on from it.
 
 ```bash
 cd web
 npm ci
 npm run dev        # http://localhost:4231
-npm run build      # static site in web/dist
 ```
 
-Limits of the browser build:
+Run `python3 tools/record_web.py` after any change to the rules, the renderer or the encoder. The recording has to match the code.
 
-- The first launch downloads about 6 MB of Python runtime from jsDelivr. Later launches come from the browser cache.
-- Laptops get `--mouse`; touch devices get `--auto-fire` and an on-screen pad. Other launch options are not exposed.
-- The flight log lives in this browser's IndexedDB, not in `~/.local/share`.
-- Frame rate depends on the device. A recent laptop holds about 60 frames per second.
-
-## Development checks
+## Checks
 
 ```bash
-python3 -m unittest discover -s tests -v
-python3 starfield.py --snapshot 80x24 --no-color --ascii
-python3 starfield.py --state-snapshot --seed 42
+python3 -m unittest discover -s tests
+python3 tools/codec_bench.py --size 80x24 --seeds 5 --frames 120 --speeds 16,64
+python3 tools/balance.py --runs 100
 ```
 
-The tests cover simulation and rendering separately, including fixed-step timing, swept collisions, committed volleys, route progression, refit services, loadouts, compact and ASCII layouts, input parsing, flight records, and pseudo-terminal restoration. The CI matrix runs Linux and macOS with Python 3.9 and 3.13.
+## Licence
 
-## License
-
-[MIT](LICENSE).
+[MIT](LICENSE). The page uses B612 and B612 Mono under the SIL Open Font License 1.1.

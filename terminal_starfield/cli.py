@@ -18,7 +18,7 @@ from .campaign import Run
 from .codec import SYNC_OFF, SYNC_ON, still
 from .content import HULLS
 from .flight import FlightFileError, Replay, daily, loads, verify
-from .link import PROBE, Pacer
+from .link import LEAST, PROBE, Pacer
 from .records import FlightLogError, default_record_path, load_records
 from .terminal import BLUR, DRAWN, HOLDS, TerminalSession
 
@@ -159,7 +159,7 @@ def play(args: argparse.Namespace, app: App) -> int:
                 app.repaint()
             budget = pacer.budget(now, frame)
             # Still sending the last frame, or the line is full: the game goes on and this picture is skipped.
-            if not terminal.write() or budget < 300:
+            if not terminal.write() or budget < LEAST:
                 app.advance(dt)
                 continue
             picture = app.frame(dt, size[0], size[1], budget - 24, coarse=pacer.rate * frame < 3000)

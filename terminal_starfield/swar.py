@@ -47,8 +47,8 @@ def fade(image: int, lanes: int, shift: int) -> int:
     """Subtract a 2**-shift share from every lane. The remainder dies instead of lingering at 1."""
     keep = fill(LANE >> shift, lanes)
     lost = image >> shift & keep
-    # Lanes too small to lose a whole unit lose their lowest bit, so trails reach black.
-    return (image - lost) & fill(LANE ^ 1, lanes) if shift > 1 else image - lost
+    # Lanes too small to lose a whole unit lose their two lowest bits, so trails reach black.
+    return image - lost - (image >> 1 & fill(1, lanes)) & fill(LANE ^ 1, lanes) if shift > 1 else image - lost
 
 
 def share(image: int, lanes: int, shift: int) -> int:
