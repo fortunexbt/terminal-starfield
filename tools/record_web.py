@@ -10,16 +10,13 @@ same frame and carries on. That only works if this file and web/src/bridge.py st
 
 import gzip
 import json
-import math
 import os
 import sys
 
 sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.path.dirname(os.path.abspath(__file__))]
-from codec_bench import HalfBlocks, compare, frames  # noqa: E402
 from terminal_starfield.app import App, Settings  # noqa: E402
 from terminal_starfield.canvas import Canvas  # noqa: E402
 from terminal_starfield.codec import Encoder  # noqa: E402
-from vt import Terminal  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "public", "run")
 FPS = 30
@@ -74,51 +71,6 @@ def poster(name, encoder, cols, rows):
     write_png(os.path.join(OUT, name + ".png"), cols * 2, rows * 2, bytes(raw), 1)
 
 
-def split(queue, room):
-    """Cut a byte string where a terminal could be interrupted without a half sequence."""
-    if len(queue) <= room:
-        return queue, b""
-    cut = room
-    while cut and queue[cut] & 0xC0 == 0x80:
-        cut -= 1
-    escape = queue.rfind(b"\x1b", max(0, cut - 24), cut)
-    if escape >= 0 and not any(65 <= byte <= 122 and byte != 91 for byte in queue[escape + 1:cut]):
-        cut = escape
-    return queue[:cut], queue[cut:]
-
-
-def race(speed, seed=5, cols=120, rows=36, warm=90, count=120):
-    """Two encoders, one fight, one speed. The bytes land as the line would deliver them."""
-    truth = frames(seed, cols, rows, 20, warm + count)
-    share = speed * 1000 // FPS
-    made, scores = {}, {}
-    for name, encoder in (("coded", Encoder(cols, rows)), ("half", HalfBlocks(cols, rows))):
-        screen, queue, parts, square, measured = Terminal(cols, rows), b"", [], 0, 0
-        for index, image in enumerate(truth):
-            part, queue = split(queue, share)
-            screen.feed(part)
-            if index >= warm:
-                parts.append(part)
-                if index % 4 == 0:
-                    square += compare(bytes(screen.picture), image, cols * 2)[0]
-                    measured += 1
-            if name == "coded" or not queue:
-                queue += encoder.encode(Canvas(cols, rows, image), share if name == "coded" else 0).encode()
-            if index == warm - 1:
-                # Start both clips from the picture they had already built up.
-                parts.append(whole(screen))
-        made[name] = [parts[0] + parts[1]] + parts[2:]
-        scores[name] = round(10 * math.log10(65025 / (square / (measured * cols * rows * 12))), 2)
-    write("race-{}".format(speed), dict(cols=cols, rows=rows, frames=count, speed=speed, psnr=scores),
-          [part for pair in zip(made["coded"], made["half"]) for part in pair])
-
-
-def whole(screen):
-    """Everything a terminal shows, as text that draws it again."""
-    canvas = Canvas(screen.cols, screen.rows, bytes(screen.picture))
-    return Encoder(screen.cols, screen.rows).encode(canvas).encode()
-
-
 def still(faction, tall=False):
     """A picture of one crew at work."""
     cols, rows = (96, 48 if tall else 26)
@@ -150,13 +102,10 @@ STILLS = dict(wreckers=2, line=5, choir=11)
 
 
 def main():
-    wanted = sys.argv[1:] or ["wide", "tall", "race", "stills"]
+    wanted = sys.argv[1:] or ["wide", "tall", "stills"]
     for name in ("wide", "tall"):
         if name in wanted:
             opening(name)
-    if "race" in wanted:
-        for speed in (16, 32, 64, 128):
-            race(speed)
     if "stills" in wanted:
         for faction in STILLS:
             still(faction)

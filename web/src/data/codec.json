@@ -1,1 +1,0 @@
-{"seeds":"1","rows":[{"speed":32,"encoder":"coded","psnr":20},{"speed":32,"encoder":"half","psnr":15},{"speed":32,"encoder":"turn","psnr":16},{"speed":32,"encoder":"braille","psnr":14},{"speed":128,"encoder":"coded","psnr":23},{"speed":128,"encoder":"half","psnr":18},{"speed":128,"encoder":"turn","psnr":20},{"speed":128,"encoder":"braille","psnr":17}]}

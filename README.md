@@ -27,7 +27,7 @@ You need Python 3.9 or newer on macOS or Linux, or Windows through WSL. Any term
 
 A full-colour picture of 120 by 36 cells costs tens of kilobytes. At 30 pictures a second that is more than many ssh links carry, so terminal games either look plain or fall seconds behind your hands.
 
-At any line speed you set, no frame here exceeds its byte budget, and at the same budget the picture is closer to the true render than half-block or Braille drawing. The encoder in [`codec.py`](terminal_starfield/codec.py) does it like this:
+At any line speed you set, no frame here exceeds its byte budget. The encoder in [`codec.py`](terminal_starfield/codec.py) does it like this:
 
 1. It keeps a copy of what your terminal shows and compares it with the new picture, a quarter of a cell at a time.
 2. It ranks the cells by how wrong they look, how long they have waited and whether they are near your ship or its target.
@@ -37,14 +37,9 @@ At any line speed you set, no frame here exceeds its byte budget, and at the sam
 
 Over ssh the game asks your terminal for its cursor position after every frame (`CSI 6n`). The answer comes back when the frame has been drawn, so the game measures the real speed of the line and sets its own budget. Press `L` to watch it. `--link 16` caps it at 16 KB/s.
 
-<!-- codec-table:start -->
-<!-- codec-table:end -->
+The tests check the budget on frames from a real fight at four sizes, and check that an independent terminal in [`tools/vt.py`](tools/vt.py) ends up showing what the encoder thinks it shows.
 
-To repeat the measurement:
-
-```bash
-python3 tools/codec_bench.py
-```
+Two limits. On a very slow line a picture that stops moving stays slightly rough instead of sharpening all the way. And I have not yet measured the finished encoder against half-block or Braille drawing. `tools/codec_bench.py` is written to do that.
 
 ## The game
 
@@ -78,13 +73,16 @@ Your reactor feeds four systems, and you move its power while you fight.
 
 Between fights you pick your way across a chart of fights, stations, signals and debris fields. Signals ask a question and the answers have different costs. Finished runs earn marks, which buy modules and starting fits, and winning opens a harder depth.
 
-![The chart of a sector with its stops and routes](https://raw.githubusercontent.com/fortunexbt/terminal-starfield/main/docs/chart.png)
-
 `starfield --daily` is one shared run a day, with the same sky and the same ship for everyone and no unlocks.
 
 ### How hard it is
 
 <!-- balance-table:start -->
+| Autopilot | Runs | Finishes the campaign |
+|:--|--:|--:|
+| Good reactions, moves power | 64 | 55% (±12.2) |
+| Good reactions, never moves it | 64 | 48% (±12.2) |
+| Slow reactions, never moves it | 32 | 12% (±11.5) |
 <!-- balance-table:end -->
 
 The autopilot is a program, so these numbers compare builds of the game with each other. They do not say how often you will win.
@@ -126,7 +124,6 @@ Run `python3 tools/record_web.py` after any change to the rules, the renderer or
 
 ```bash
 python3 -m unittest discover -s tests
-python3 tools/codec_bench.py --size 80x24 --seeds 5 --frames 120 --speeds 16,64
 python3 tools/balance.py --runs 100
 ```
 

@@ -62,33 +62,6 @@
   </div>
 
   <main id="more">
-    <section class="race">
-      <div class="words">
-        <h2>The same fight down the same line</h2>
-        <p>Both pictures are four seconds of one fight. Both get the same number of bytes a second. The left one is this game's encoder. The right one is the usual way to draw in a terminal: half blocks, 24-bit colour, and only the cells that changed.</p>
-        <fieldset class="speeds">
-          <legend>Line speed</legend>
-          <label><input type="radio" name="race" value="16"><span>16 KB/s</span></label>
-          <label><input type="radio" name="race" value="32" checked><span>32 KB/s</span></label>
-          <label><input type="radio" name="race" value="64"><span>64 KB/s</span></label>
-          <label><input type="radio" name="race" value="128"><span>128 KB/s</span></label>
-        </fieldset>
-      </div>
-      <div class="pair">
-        <figure><canvas data-race="coded"></canvas><figcaption>This encoder <b data-race-now="coded"></b></figcaption></figure>
-        <figure><canvas data-race="half"></canvas><figcaption>Half blocks, changed cells <b data-race-now="half"></b></figcaption></figure>
-      </div>
-    </section>
-
-    <section class="proof">
-      <div class="words">
-        <h2>How close it gets</h2>
-        <p data-proof-intro></p>
-        <p>The picture is moving all the time, so nothing here reaches a perfect score on a slow line. With no limit, plain half blocks match this encoder and cost less processor time. The point is what happens when there is a limit.</p>
-      </div>
-      <figure class="chart" data-chart></figure>
-    </section>
-
     <section class="how">
       <div class="words">
         <h2>How a frame gets that small</h2>

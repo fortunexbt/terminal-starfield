@@ -4,6 +4,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import struct
@@ -13,6 +14,9 @@ import tempfile
 import termios
 import time
 import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+from vt import Terminal  # noqa: E402
 
 
 class TerminalHarness:
@@ -44,6 +48,19 @@ class TerminalHarness:
             self.process.kill()
             self.process.wait(timeout=20)
 
+    def screen_shows(self, words, size=(80, 24)):
+        """Wait until a terminal reading this output would show `words`. Frames only carry what changed."""
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            if select.select([self.master], [], [], .1)[0]:
+                self.output += os.read(self.master, 65536)
+            terminal = Terminal(*size)
+            whole = self.output[:self.output.rfind(b"\x1b[?2026l") + 8]
+            terminal.feed(re.sub(rb"\x1b\[[<>?][0-9;]*[a-z]", b"", whole))
+            if words in "".join(terminal.glyphs):
+                return
+        self.fail("never showed " + words)
+
     def read_until(self, marker):
         deadline = time.monotonic() + 40
         while marker not in self.output and time.monotonic() < deadline:
@@ -66,16 +83,15 @@ class TerminalHarness:
 class TerminalRuntimeTests(TerminalHarness, unittest.TestCase):
     def test_fly_pause_resize_and_quit(self):
         os.write(self.master, b"\r")
-        self.read_until(b"stop")
-        self.output = b""
+        self.screen_shows("sector 1 of 3")
         os.write(self.master, b"\r")
-        self.read_until(b"Shield")
+        self.screen_shows("Shield")
         os.write(self.master, b"p")
-        self.read_until(b"Paused")
+        self.screen_shows("Paused")
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 12, 30, 0, 0))
         self.process.send_signal(signal.SIGWINCH)
         self.read_until(b"Needs 40 by 16")
-        os.write(self.master, b"\x03")
+        self.process.send_signal(signal.SIGINT)
         self.read_until(b"\x1b[?1049l")
         self.assertEqual(self.process.wait(timeout=20), 0)
         self.assert_restored()
@@ -107,8 +123,8 @@ class DemoTerminalTests(TerminalHarness, unittest.TestCase):
 
     def test_any_key_takes_the_ship_and_leaves_no_log(self):
         os.write(self.master, b" ")
-        self.read_until(b"You have the ship")
-        os.write(self.master, b"\x03")
+        self.screen_shows("You have the ship")
+        self.process.send_signal(signal.SIGINT)
         self.read_until(b"\x1b[?1049l")
         self.assertEqual(self.process.wait(timeout=20), 0)
         self.assertFalse(self.record_path.exists())

@@ -63,9 +63,10 @@ Strip any that a tool adds before it lands.
 Terminal Starfield proves that a terminal can hold a space game you would choose to play. It is pure Python 3.9+ with no
 dependencies, and it has to stay that way. The web page runs the same package on Pyodide.
 
-The claim the project rests on: at any line speed you set, no frame exceeds its byte budget, and at the same budget the
-picture is closer to the true render than half-block or Braille drawing. `tools/codec_bench.py` measures it against
-`tools/vt.py`, a terminal that shares no code with the encoder. A change that makes the claim false does not ship.
+The claim the project rests on: at any line speed you set, no frame exceeds its byte budget. `tests/test_picture.py` checks
+it against `tools/vt.py`, a terminal that shares no code with the encoder. A change that makes the claim false does not
+ship. `tools/codec_bench.py` compares the encoder with half-block and Braille drawing. The finished encoder has not been
+through it yet, so say nothing in public about being closer than they are until it has.
 
 ## Map
 
@@ -82,9 +83,9 @@ picture is closer to the true render than half-block or Braille drawing. `tools/
 ## After a change
 
 - Rules changed: bump `RULESET` in `campaign.py`, rerun `tools/balance.py`, then `tools/record_web.py`.
-- Renderer or encoder changed: rerun `tools/codec_bench.py --out web/src/data/codec.json`, then `tools/record_web.py`.
+- Renderer or encoder changed: rerun `tools/record_web.py`.
   The page takes over a recorded run live, so a stale recording shows as a jump.
-- `tools/tables.py` rewrites the tables in the README from the JSON the page uses. Never type a measured number by hand.
+- `tools/tables.py` rewrites the table in the README from the JSON the page uses. Never type a measured number by hand.
 - Saved logs, flight files of the current ruleset and `--seed` runs are public. Migrate them, never drop them.
 
 ## Look

@@ -1,11 +1,8 @@
-// Everything below the game: the race, the measurements, the magnifier and the crews.
-import codec from './data/codec.json';
+// Everything below the game: the magnifier, how hard it is and the crews.
 import balance from './data/balance.json';
 
 const $ = (selector) => document.querySelector(selector);
 const SVG = 'http://www.w3.org/2000/svg';
-const COLORS = { coded: '#ff943f', turn: '#9c6dfa', half: '#40dbba', braille: '#ff3f5f' };
-const NAMES = { coded: 'This encoder', turn: 'Half blocks, a slice at a time', half: 'Half blocks, whole frames', braille: 'Braille, whole frames' };
 
 function draw(parent, name, attributes, text) {
   const element = document.createElementNS(SVG, name);
@@ -27,91 +24,6 @@ function sizeCanvas(canvas) {
     canvas.width = width;
     canvas.height = height;
   }
-}
-
-function race({ Grid, Painter, readRun, calm }) {
-  const sides = ['coded', 'half'].map((name) => ({ name, canvas: $(`[data-race="${name}"]`), label: $(`[data-race-now="${name}"]`) }));
-  let header = null;
-  let frames = [];
-  let at = 0;
-  let timer = 0;
-  let seen = false;
-  let token = 0;
-  async function load() {
-    const mine = ++token;
-    const speed = $('input[name="race"]:checked').value;
-    header = null;
-    frames = [];
-    at = 0;
-    for await (const part of readRun(`/run/race-${speed}.run.gz`)) {
-      if (mine !== token) return;
-      if (!header) {
-        header = part;
-        for (const side of sides) {
-          side.grid = new Grid(part.cols, part.rows);
-          side.painter ??= new Painter(side.canvas);
-          side.label.textContent = `${part.psnr[side.name].toFixed(1)} dB`;
-        }
-      } else frames.push(part);
-    }
-    if (calm) while (at < header.frames - 1) step();
-  }
-  function step() {
-    if (!header || frames.length < (at + 1) * 2) return;
-    sides.forEach((side, index) => {
-      if (at === 0) side.grid = new Grid(header.cols, header.rows);
-      side.grid.write(frames[at * 2 + index]);
-      sizeCanvas(side.canvas);
-      side.painter.paint(side.grid);
-    });
-    at = (at + 1) % header.frames;
-  }
-  whenSeen($('.pair'), () => {
-    if (!header && !token) load();
-    seen = true;
-    clearInterval(timer);
-    if (!calm) timer = setInterval(() => seen && !document.hidden && step(), 1000 / 30);
-  }, () => {
-    seen = false;
-    clearInterval(timer);
-  });
-  document.querySelectorAll('input[name="race"]').forEach((input) => input.addEventListener('change', load));
-}
-
-function proof() {
-  const width = 640;
-  const height = 380;
-  const speeds = [...new Set(codec.rows.map((row) => row.speed))].filter(Boolean);
-  const rows = codec.rows.filter((row) => row.speed);
-  const low = Math.floor(Math.min(...rows.map((row) => row.psnr)) / 2) * 2;
-  const high = Math.ceil(Math.max(...rows.map((row) => row.psnr)) / 2) * 2;
-  const x = (speed) => 34 + (Math.log2(speed / speeds[0]) / Math.log2(speeds.at(-1) / speeds[0])) * (width - 60);
-  const y = (psnr) => height - 40 - (psnr - low) / (high - low) * (height - 64);
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `Picture quality in decibels against line speed for four ways of drawing. ${speeds.map((speed) => `At ${speed} kilobytes a second: ${rows.filter((row) => row.speed === speed).map((row) => `${NAMES[row.encoder]} ${row.psnr}`).join(', ')}.`).join(' ')}`);
-  for (let level = low; level <= high; level += 4) {
-    draw(svg, 'line', { x1: 34, x2: width - 26, y1: y(level), y2: y(level), stroke: '#342d38' });
-    draw(svg, 'text', { x: 0, y: y(level) + 4 }, level);
-  }
-  draw(svg, 'text', { x: 0, y: 12 }, 'dB, higher is closer to the true picture');
-  for (const speed of speeds) draw(svg, 'text', { x: x(speed), y: height - 16, 'text-anchor': 'middle' }, speed === speeds.at(-1) ? `${speed} KB/s` : speed);
-  for (const encoder of ['braille', 'half', 'turn', 'coded']) {
-    const line = rows.filter((row) => row.encoder === encoder);
-    draw(svg, 'path', { d: line.map((row, i) => `${i ? 'L' : 'M'}${x(row.speed).toFixed(1)} ${y(row.psnr).toFixed(1)}`).join(''), fill: 'none', stroke: COLORS[encoder], 'stroke-width': encoder === 'coded' ? 4 : 2, 'stroke-dasharray': encoder === 'braille' ? '3 4' : 'none' });
-    for (const row of line) draw(svg, 'circle', { cx: x(row.speed), cy: y(row.psnr), r: encoder === 'coded' ? 5 : 3, fill: COLORS[encoder] });
-  }
-  ['coded', 'turn', 'half', 'braille'].forEach((encoder, index) => {
-    draw(svg, 'line', { x1: 52, x2: 76, y1: 44 + index * 21, y2: 44 + index * 21, stroke: COLORS[encoder], 'stroke-width': encoder === 'coded' ? 4 : 2, 'stroke-dasharray': encoder === 'braille' ? '3 4' : 'none' });
-    draw(svg, 'text', { x: 84, y: 48 + index * 21, class: 'key' }, NAMES[encoder]);
-  });
-  $('[data-chart]').append(svg);
-  const pick = (speed, encoder) => rows.find((row) => row.speed === speed && row.encoder === encoder);
-  const best = (speed) => Math.max(...['turn', 'half', 'braille'].map((encoder) => pick(speed, encoder).psnr));
-  const gap = (speed) => (pick(speed, 'coded').psnr - best(speed)).toFixed(1);
-  const sample = codec.seeds.split(',').length;
-  $('[data-proof-intro]').textContent = `I flew ${sample} fights with the autopilot and sent each one down a simulated line to a separate terminal program. Thirty times a second I compared what that terminal showed with what the game was showing. At 32 KB/s this encoder is ${gap(32)} dB closer to the true picture than the best of the other three. At 128 KB/s it is ${gap(128)} dB closer. No frame went over its budget.`;
 }
 
 function cell({ Painter, main }) {
@@ -239,8 +151,6 @@ function odds() {
 }
 
 export function sections(tools) {
-  race(tools);
-  proof();
   cell(tools);
   crews(tools);
   odds();

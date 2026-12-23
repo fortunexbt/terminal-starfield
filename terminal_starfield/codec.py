@@ -126,6 +126,7 @@ class Encoder:
         self.turn = 0
         self.marked = bytearray(count)
         self.unknown: Set[int] = set()  # cells a scroll left blank, in a colour that depends on the terminal
+        self.settled: Dict[int, Tuple[int, int, int, int]] = {}     # what a cell drawn as well as it can be was drawn from
         self.floor = 1                  # the error below which a cell was left alone this frame
         self.focus: List[Tuple[int, int, int, int]] = []    # blocks of cells that matter more: x, y, width, height
 
@@ -169,7 +170,6 @@ class Encoder:
                     errors = errors[:first * cols] + moved[first * cols:last * cols] + errors[last * cols:]
                     break
             return "".join(out), errors
-        best: List[Tuple[int, int, bytes]] = []
         shifts = {1: truth.errors(shown >> 64), -1: truth.errors(shown << 64 & (1 << 128 * cols * rows) - 1)}
         at = -9
         rebuilt = list(still)
@@ -190,7 +190,6 @@ class Encoder:
                     self.shown[a + 8:b] = self.shown[a:b - 8]
             self.unknown.add(row * cols + (cols - 1 if step > 0 else 0))
             rebuilt[row] = moved
-        del best
         return "".join(out), b"".join(rebuilt) if out else errors
 
     def _priority(self, canvas: Canvas, errors: bytes) -> bytearray:
@@ -244,6 +243,8 @@ class Encoder:
             moves, errors = self._follow(canvas, truth, errors, limit)
             out.append(moves)
             size += len(moves)
+            if moves:
+                self.settled.clear()
         rank = self._priority(canvas, errors)
         floor = 1
         if budget:
@@ -274,12 +275,20 @@ class Encoder:
         only_palette = self.colors == "256"
         done = -1
         reach = self.REACH
+        settled, exact = self.settled, worth <= 0.35
         for index in chosen:
             if index <= done:
                 continue
             row, column = divmod(index, cols)
             a = row * 2 * width + column * 2
             b = a + width
+            p, q, r, s = image[a], image[a + 1], image[b], image[b + 1]
+            if index in settled:
+                if settled[index] == (p, q, r, s) and not chars[index] and not shown_chars[index] and index not in unknown:
+                    # Two colours are all a cell has. This one cannot get any closer.
+                    age[index] = 0
+                    continue
+                del settled[index]
             piece = ""
             care = 0.3 if marked[index] else 1.0
             if index != expected:
@@ -289,7 +298,6 @@ class Encoder:
                 else:
                     piece = "\x1b[%d;%dH" % (row + 1, column + 1)
             char = chars[index]
-            p, q, r, s = image[a], image[a + 1], image[b], image[b + 1]
             run = 1
             bright = 1.0
             if char:
@@ -394,6 +402,8 @@ class Encoder:
                 shown[b] = ink if mask & 4 else paper
                 shown[b + 1] = ink if mask & 8 else paper
             shown_chars[index] = char
+            if exact and not char:
+                settled[index] = (p, q, r, s)
             age[index] = 0
             unknown.discard(index)
         self.age = bytes(age)
@@ -553,7 +563,8 @@ class CharEncoder:
             out.append(piece)
             self.shown[index] = cells[index]
             expected = index + 1
-        out.append("\x1b[0m")
+        if out:
+            out.append("\x1b[0m")
         frame = "".join(out)
         self.bytes, self.sent = len(frame.encode()), len(order)
         return frame
