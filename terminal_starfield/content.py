@@ -12,18 +12,19 @@ SYSTEM_LINES = ("Hγ 434 nm", "O III 501 nm", "Na 589 nm", "Hα 656 nm")
 MAX_PIPS = 4
 
 # What each system does at 0..5 pips. The fifth column is only reached with an overdriven bus.
-FIRE_RATE = (0.42, 0.74, 1.0, 1.24, 1.46, 1.66)
-COOLING = (0.45, 0.76, 1.0, 1.28, 1.60, 1.90)
-SHIELD_REGEN = (0.0, 2.0, 4.2, 8.0, 12.5, 16.0)
+FIRE_RATE = (0.34, 0.66, 1.0, 1.38, 1.75, 2.0)
+COOLING = (0.40, 0.70, 1.0, 1.45, 1.95, 2.3)
+SHIELD_REGEN = (0.0, 1.6, 4.0, 9.0, 15.0, 19.0)
 SHIELD_CAP = (0.35, 0.72, 1.0, 1.2, 1.4, 1.55)
 SHIP_SPEED = (4.6, 6.8, 8.4, 9.8, 11.2, 12.4)
 DASH_TIME = (0.0, 3.0, 2.1, 1.5, 1.1, 0.9)          # seconds to recharge; 0 means no dash
-WARNING = (0.35, 0.60, 0.85, 1.15, 1.5, 1.8)         # seconds of landing marks before impact
+WARNING = (0.30, 0.52, 0.76, 1.08, 1.45, 1.8)        # seconds of landing marks before impact
 LOCK_TIME = (0.0, 1.5, 0.95, 0.6, 0.4, 0.3)         # 0 means seekers cannot lock
-REGEN_DELAY = 2.6                                   # seconds without a hit before the shield recovers
-# How each sector scales hostile hull and hostile damage.
-TOUGHNESS = (1.4, 1.95, 2.6, 3.2, 3.8, 4.4)
-HARM = (2.0, 2.4, 2.9, 3.3, 3.7, 4.1)
+REGEN_DELAY = 2.3                                   # seconds without a hit before the shield recovers
+# How each sector scales hostile hull, rate of fire and damage.
+TOUGHNESS = (1.6, 2.3, 3.1, 3.8, 4.5, 5.2)
+TEMPO = (1.5, 1.85, 2.2, 2.4, 2.6, 2.8)            # how often they fire
+HARM = (2.5, 3.1, 3.7, 4.2, 4.7, 5.2)
 CRITICAL = (1.0, 1.0, 1.15, 1.32, 1.5, 1.62)        # damage when the shot is dead centre
 
 
@@ -100,10 +101,10 @@ KINDS: Dict[str, Kind] = {k.id: k for k in (
     Kind("rock", "Asteroid", "none", 5.0, 1.5, 40, 1, 15.0, "Does not care about you"),
     Kind("crate", "Cargo crate", "none", 3.0, 1.2, 60, 1, 9.0, "Holds salvage"),
     # Boss parts
-    Kind("magpie", "The Magpie", "wreckers", 260.0, 4.4, 2500, 0, 0.0),
+    Kind("magpie", "The Magpie", "wreckers", 280.0, 4.4, 2500, 0, 0.0),
     Kind("succession", "Line of Succession", "line", 190.0, 4.8, 2500, 0, 0.0),
     Kind("node", "Shield node", "line", 40.0, 1.5, 300, 0, 0.0),
-    Kind("conductor", "The Conductor", "choir", 270.0, 4.0, 2500, 0, 0.0),
+    Kind("conductor", "The Conductor", "choir", 230.0, 4.0, 2500, 0, 0.0),
 )}
 
 BOSSES = {"wreckers": "magpie", "line": "succession", "choir": "conductor"}

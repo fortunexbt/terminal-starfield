@@ -22,7 +22,7 @@ from collections import Counter
 from functools import lru_cache
 from itertools import compress
 from operator import ne
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from .canvas import Canvas
 
@@ -46,26 +46,34 @@ def _masks(pixels: int) -> Dict[str, int]:
     return dict(low=every(0x00FF00FF), carry=every(0x01000100), one=every(0x00010001), sixteen=every(0x0000FFFF))
 
 
-def error_map(target, shown, cols: int, rows: int) -> bytes:
-    """How wrong each cell is, 0..255: summed absolute error of its sub-pixels, green counted twice."""
-    pixels = cols * rows * 4
-    m = _masks(pixels)
-    low, carry, one = m["low"], m["carry"], m["one"]
-    a, b = int.from_bytes(target, "little"), int.from_bytes(shown, "little")
-    parts = []
-    for shift in (0, 8):
-        # Bit 8 of each lane survives when target >= shown; otherwise the lane is negated.
-        delta = ((a >> shift & low) | carry) - (b >> shift & low)
-        negative = (delta >> 8 & one) ^ one
-        parts.append(((delta & low) ^ (negative << 8) - negative) + negative)
-    red_blue, green = parts
-    each = (red_blue & m["sixteen"]) + (red_blue >> 16 & m["sixteen"]) + (green << 1)
-    data = (each + (each >> 32)).to_bytes(pixels * 4 + 8, "little")
-    stride = cols * 8
-    top = b"".join([data[y * stride:(y + 1) * stride] for y in range(0, rows * 2, 2)])
-    under = b"".join([data[y * stride:(y + 1) * stride] for y in range(1, rows * 2, 2)])
-    total = int.from_bytes(top, "little") + int.from_bytes(under, "little")
-    return (total >> 4).to_bytes(cols * rows * 8 + 1, "little")[0:cols * rows * 8:8]
+class Truth:
+    """The picture we want, split into lanes once so it can be compared with several candidates."""
+
+    def __init__(self, image, cols: int, rows: int) -> None:
+        self.cols, self.rows, self.pixels = cols, rows, cols * rows * 4
+        self.masks = _masks(self.pixels)
+        value, low, carry = int.from_bytes(image, "little"), self.masks["low"], self.masks["carry"]
+        self.lanes = ((value & low) | carry, (value >> 8 & low) | carry)
+
+    def errors(self, shown: int) -> bytes:
+        """How wrong each cell is, 0..255: summed absolute error of its sub-pixels, green counted twice."""
+        m = self.masks
+        low, one, sixteen = m["low"], m["one"], m["sixteen"]
+        parts = []
+        for lane, shift in zip(self.lanes, (0, 8)):
+            # Bit 8 of each lane survives when target >= shown; otherwise the lane is negated.
+            delta = lane - (shown >> shift & low)
+            negative = (delta >> 8 & one) ^ one
+            parts.append(((delta & low) ^ (negative << 8) - negative) + negative)
+        red_blue, green = parts
+        each = (red_blue & sixteen) + (red_blue >> 16 & sixteen) + (green << 1)
+        data = (each + (each >> 32)).to_bytes(self.pixels * 4 + 8, "little")
+        stride, rows = self.cols * 8, self.rows
+        top = b"".join([data[y * stride:(y + 1) * stride] for y in range(0, rows * 2, 2)])
+        under = b"".join([data[y * stride:(y + 1) * stride] for y in range(1, rows * 2, 2)])
+        total = int.from_bytes(top, "little") + int.from_bytes(under, "little")
+        # Never round a real difference down to nothing.
+        return (total >> 4).to_bytes(self.cols * rows * 8 + 1, "little")[0:self.cols * rows * 8:8]
 
 
 @lru_cache(maxsize=40000)
@@ -91,6 +99,14 @@ class Encoder:
     """Turns canvases into the shortest useful ANSI. One per terminal, because it tracks that terminal."""
 
     name = "coded"
+    # How much of the naive value of a byte to believe. A cell drawn badly has to be drawn again soon.
+    THRIFT = 0.18
+    # Error worth accepting, in units of what a byte is worth: to reuse a pen in a split cell, to reuse one in a
+    # flat cell, to take a palette colour, and to draw a cell flat. tools/codec_bench.py is how these were chosen.
+    K = (12, 2.5, 2, 100)
+    AGE = 1.0                           # how fast a cell that keeps losing gains priority
+    REACH = 24                          # longest run of flat cells drawn with one colour
+    follow = True
 
     def __init__(self, cols: int, rows: int, colors: str = "true") -> None:
         self.cols, self.rows, self.colors = cols, rows, colors
@@ -103,12 +119,78 @@ class Encoder:
         self.fresh = True
         self.cost = 22.0                # running bytes per cell
         self.bytes = self.sent = self.late = 0
+        self.worth = 0.35               # error one byte has to remove
+        self.turn = 0
+        self.unknown: Set[int] = set()  # cells a scroll left blank, in a colour that depends on the terminal
         self.floor = 1                  # the error below which a cell was left alone this frame
         self.focus: Optional[Tuple[int, int, int, int]] = None      # a block of cells that matters more
 
-    def _priority(self, canvas: Canvas) -> bytearray:
+    def _follow(self, canvas: Canvas, truth: Truth, errors: bytes, limit: int) -> Tuple[str, bytes]:
+        """Motion compensation. When the sky pans, tell the terminal to move what it already has.
+
+        Deleting or inserting one character shifts a row by a cell for about 7 bytes, and scrolling moves
+        the whole picture for about 14. A row moves only if that removes more error than those bytes
+        would remove elsewhere. Rows with words on them stay put.
+        """
+        cols, rows, stride = self.cols, self.rows, self.cols * 8
+        still = [errors[row * cols:(row + 1) * cols] for row in range(rows)]
+        sums = [sum(row) for row in still]
+        if sum(sums) < rows * cols:
+            return "", errors
+        free = [not any(canvas.chars[row * cols:(row + 1) * cols]) and not any(self.shown_chars[row * cols:(row + 1) * cols]) for row in range(rows)]
+        price = self.worth * 1.5
+        out: List[str] = []
+        self.turn ^= 1
+        shown = int.from_bytes(self.shown, "little")
+        if self.turn:
+            first = next((row for row in range(rows) if free[row]), 0)
+            last = first
+            while last < rows and free[last]:
+                last += 1
+            if last - first < 6:
+                return "", errors
+            for step in (1, -1):
+                moved = truth.errors(shown >> 16 * cols * 8 if step > 0 else shown << 16 * cols * 8 & (1 << 128 * cols * rows) - 1)
+                gain = sum(sums[first:last]) - sum(moved[first * cols:last * cols])
+                if gain > (30 + cols * 6) * price:
+                    out.append("\x1b[%d;%dr\x1b[%s\x1b[r" % (first + 1, last, "S" if step > 0 else "T"))
+                    a, b, line = first * 2 * stride, last * 2 * stride, 2 * stride
+                    if step > 0:
+                        self.shown[a:b - line] = self.shown[a + line:b]
+                        blank = last - 1
+                    else:
+                        self.shown[a + line:b] = self.shown[a:b - line]
+                        blank = first
+                    self.unknown.update(range(blank * cols, (blank + 1) * cols))
+                    errors = errors[:first * cols] + moved[first * cols:last * cols] + errors[last * cols:]
+                    break
+            return "".join(out), errors
+        best: List[Tuple[int, int, bytes]] = []
+        shifts = {1: truth.errors(shown >> 64), -1: truth.errors(shown << 64 & (1 << 128 * cols * rows) - 1)}
+        at = -9
+        rebuilt = list(still)
+        for row in range(rows):
+            if not free[row]:
+                continue
+            step, moved = min(((step, found[row * cols:(row + 1) * cols]) for step, found in shifts.items()), key=lambda item: sum(item[1]))
+            if sums[row] - sum(moved) < 22 * price:
+                continue
+            out.append("\n" if at == row - 1 else "\x1b[%dH" % (row + 1))
+            out.append("\x1b[P" if step > 0 else "\x1b[@")
+            at = row
+            for line in (row * 2, row * 2 + 1):
+                a, b = line * stride, (line + 1) * stride
+                if step > 0:
+                    self.shown[a:b - 8] = self.shown[a + 8:b]
+                else:
+                    self.shown[a + 8:b] = self.shown[a:b - 8]
+            self.unknown.add(row * cols + (cols - 1 if step > 0 else 0))
+            rebuilt[row] = moved
+        del best
+        return "".join(out), b"".join(rebuilt) if out else errors
+
+    def _priority(self, canvas: Canvas, errors: bytes) -> bytearray:
         cols, rows = self.cols, self.rows
-        errors = error_map(canvas.image, self.shown, cols, rows)
         wrong = errors.translate(_NONZERO)
         count = cols * rows
         # A cell that keeps losing gains priority with age, so nothing stays stale for good.
@@ -121,7 +203,7 @@ class Encoder:
             for row in range(max(0, y), min(rows, y + height)):
                 rank[row * cols + x0:row * cols + x1] = rank[row * cols + x0:row * cols + x1].translate(_BOOST)
         half = int.from_bytes(b"\x7f" * count, "little")
-        summed = (int.from_bytes(rank, "little") >> 1 & half) + (int.from_bytes(self.age.translate(_AGE), "little") & half)
+        summed = (int.from_bytes(rank, "little") >> 1 & half) + (int.from_bytes(self.age.translate(_aging(self.AGE)), "little") & half)
         rank = bytearray(summed.to_bytes(count, "little"))
         for index in compress(range(count), map(ne, canvas.chars, self.shown_chars)):
             rank[index] = 255
@@ -129,6 +211,8 @@ class Encoder:
         for index, ink in canvas.inks.items():
             if shown_inks.get(index) != ink:
                 rank[index] = 254
+        for index in self.unknown:
+            rank[index] = 255
         return rank
 
     def encode(self, canvas: Canvas, budget: int = 0) -> str:
@@ -142,10 +226,16 @@ class Encoder:
             out.append("\x1b[0m\x1b[48;2;0;0;0m\x1b[2J")
             size = len(out[0])
         limit = (budget - 4) if budget else FULL
-        rank = self._priority(canvas)
+        truth = Truth(canvas.image, cols, rows)
+        errors = truth.errors(int.from_bytes(self.shown, "little"))
+        if budget and self.follow and size == 0:
+            moves, errors = self._follow(canvas, truth, errors, limit)
+            out.append(moves)
+            size += len(moves)
+        rank = self._priority(canvas, errors)
         floor = 1
         if budget:
-            room = max(8, int(limit / self.cost))
+            room = max(8, int((limit - size) / self.cost))
             tally = Counter(rank)
             tally.pop(0, None)
             taken = 0
@@ -156,22 +246,25 @@ class Encoder:
                     break
         self.floor = floor
         chosen = list(compress(range(count), rank.translate(_at_least(floor))))
-        # Error one byte must remove. Rank is halved error in sixteenths, so undo both.
-        worth = floor * 32 / 24.0 if budget and floor > 1 else 0.35
-        # A pen colours about two of the four sub-pixels, so its error counts twice.
-        near_ink = near_paper = worth * 7.5
-        near_index = worth * 4
-        flat = worth * 7
+        # The error one byte must remove to be worth sending. Rank is error in thirty-seconds.
+        worth = self.worth = max(0.35, floor * 32 / 24.0 * self.THRIFT) if budget and floor > 1 else 0.35
+        near_pair, near_flat = worth * self.K[0], worth * self.K[1]
+        near_index = worth * self.K[2]
+        flat = worth * self.K[3]
         image, shown, chars = canvas.pixels, self.shown_pixels, canvas.chars
         inks, width = canvas.inks, canvas.width
         shown_chars, shown_inks = self.shown_chars, self.shown_inks
-        age = bytearray(self.age)
+        age, unknown = bytearray(self.age), self.unknown
         write = out.append
         ink = paper = -1
         expected = -9
         sent = 0
         only_palette = self.colors == "256"
+        done = -1
+        reach = self.REACH
         for index in chosen:
+            if index <= done:
+                continue
             row, column = divmod(index, cols)
             a = row * 2 * width + column * 2
             b = a + width
@@ -184,44 +277,59 @@ class Encoder:
                     piece = "\x1b[%d;%dH" % (row + 1, column + 1)
             char = chars[index]
             p, q, r, s = image[a], image[a + 1], image[b], image[b + 1]
+            run = 1
             if char:
                 front, back, mask = inks[index], p, -1
+            elif p == q == r == s:
+                front = back = p
+                mask = 0
             else:
-                if p == q and r == s:
-                    front, back, mask = p, r, 3
-                    if p == r:
-                        mask = 0
-                else:
-                    lp = (p & 255) + (p >> 7 & 510) + (p >> 16)
-                    lq = (q & 255) + (q >> 7 & 510) + (q >> 16)
-                    lr = (r & 255) + (r >> 7 & 510) + (r >> 16)
-                    ls = (s & 255) + (s >> 7 & 510) + (s >> 16)
-                    middle = (min(lp, lq, lr, ls) + max(lp, lq, lr, ls)) >> 1
+                lp = (p & 255) + (p >> 7 & 510) + (p >> 16)
+                lq = (q & 255) + (q >> 7 & 510) + (q >> 16)
+                lr = (r & 255) + (r >> 7 & 510) + (r >> 16)
+                ls = (s & 255) + (s >> 7 & 510) + (s >> 16)
+                low, high = min(lp, lq, lr, ls), max(lp, lq, lr, ls)
+                front = back = _mean4(p, q, r, s)
+                mask = 0
+                # A split costs a second colour. It has to earn it.
+                if (high - low) * 2 > flat:
+                    middle = (low + high) >> 1
                     mask = (lp > middle) | (lq > middle) << 1 | (lr > middle) << 2 | (ls > middle) << 3
                     if mask:
                         front, back = _MEANS[mask](p, q, r, s)
-                    else:
-                        front = back = _mean4(p, q, r, s)
-                if mask and (front == back or distance(front, back) < flat):
-                    if mask in (3, 12, 5, 10, 6, 9):
-                        back = ((front ^ back) >> 1 & 0x7F7F7F) + (front & back)
-                    else:
-                        back = _mean4(p, q, r, s)
-                    front, mask = back, 0
+            if not mask and column + 1 < cols and worth > 1.0:
+                # Carry the colour on over neighbours it improves. Each costs one byte.
+                red, green, blue = back & 255, back >> 8 & 255, back >> 16
+                last = index + min(reach, cols - column) - 1
+                other = index + 1
+                x = a + 2
+                while other <= last and not chars[other]:
+                    m = _mean4(image[x], image[x + 1], image[x + width], image[x + width + 1])
+                    mr, mg, mb = m & 255, m >> 8 & 255, m >> 16
+                    off = abs(red - mr * run) + 2 * abs(green - mg * run) + abs(blue - mb * run)
+                    rough = distance(image[x], image[x + width + 1]) + distance(image[x + 1], image[x + width])
+                    if off * 4 > flat * run or rough > flat or off * 4 // run + rough + worth > errors[other] * 16:
+                        break
+                    red, green, blue = red + mr, green + mg, blue + mb
+                    run += 1
+                    other += 1
+                    x += 2
+                if run > 1:
+                    back = red // run | green // run << 8 | blue // run << 16
             # Pens. A split can be drawn either way round, whichever reuses more of what is set.
             if mask > 0 and ink >= 0 and paper >= 0:
-                straight = (distance(front, ink) > near_ink) + (distance(back, paper) > near_paper)
-                if straight and (distance(back, ink) > near_ink) + (distance(front, paper) > near_paper) < straight:
+                straight = (distance(front, ink) > near_pair) + (distance(back, paper) > near_pair)
+                if straight and (distance(back, ink) > near_pair) + (distance(front, paper) > near_pair) < straight:
                     front, back, mask = back, front, 15 - mask
             codes = ""
             if mask != 0 and char != 32:
-                if ink < 0 or (distance(front, ink) > near_ink if mask > 0 else front != ink):
+                if ink < 0 or (distance(front, ink) > near_pair if mask > 0 else front != ink):
                     number, value = palette(front)
                     if only_palette or (mask > 0 and distance(front, value) <= near_index):
                         codes, ink = "38;5;%d" % number, value
                     else:
                         codes, ink = "38;2;%d;%d;%d" % (front & 255, front >> 8 & 255, front >> 16), front
-            if paper < 0 or distance(back, paper) > near_paper:
+            if paper < 0 or distance(back, paper) > (near_flat if mask == 0 else near_pair):
                 number, value = palette(back)
                 if only_palette or distance(back, value) <= near_index:
                     more, paper = "48;5;%d" % number, value
@@ -230,6 +338,26 @@ class Encoder:
                 codes = codes + ";" + more if codes else more
             if codes:
                 piece += "\x1b[" + codes + "m"
+            if run > 1:
+                room = limit - size - len(piece)
+                if room < 1:
+                    break
+                run = min(run, room)
+                out.append(piece + " " * run)
+                size += len(piece) + run
+                sent += run
+                done = index + run - 1
+                expected = done + 1 if column + run < cols else -9
+                for cell in range(index, done + 1):
+                    if shown_chars[cell]:
+                        shown_inks.pop(cell, None)
+                        shown_chars[cell] = 0
+                    age[cell] = 0
+                    unknown.discard(cell)
+                line = array("I", [paper]) * (run * 2)
+                shown[a:a + run * 2] = line
+                shown[b:b + run * 2] = line
+                continue
             glyph = chr(char) if char else BLOCKS[mask]
             piece += glyph
             cost = len(piece) if glyph < "\x80" else len(piece) + (2 if glyph >= "\u0800" else 1)
@@ -251,6 +379,7 @@ class Encoder:
                 shown[b + 1] = ink if mask & 8 else paper
             shown_chars[index] = char
             age[index] = 0
+            unknown.discard(index)
         self.age = bytes(age)
         self.sent, self.late = sent, len(chosen) - sent
         if sent:
@@ -292,7 +421,11 @@ _NONZERO = b"\x00" + b"\xff" * 255
 _ONE = b"\x00" + b"\x01" * 255
 _RANK = bytes(range(256))
 _BOOST = bytes(min(255, index * 3) for index in range(256))
-_AGE = bytes(min(127, index * 2) for index in range(256))
+
+
+@lru_cache(maxsize=8)
+def _aging(weight: float) -> bytes:
+    return bytes(min(127, int(index * weight)) for index in range(256))
 
 
 @lru_cache(maxsize=256)

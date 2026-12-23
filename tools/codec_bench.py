@@ -28,6 +28,7 @@ from terminal_starfield.codec import _MEANS, Encoder, PlainEncoder, _mean4  # no
 from vt import Terminal  # noqa: E402
 
 FPS = 30
+COLD = 90
 
 
 class HalfBlocks(PlainEncoder):
@@ -175,7 +176,7 @@ def trial(job):
                 part = queue[:share] if share else queue
                 queue = queue[len(part):]
                 screen.feed(part)
-                if index >= FPS:        # the first second is everybody's cold start
+                if index >= COLD and index % 3 == 0:        # everybody starts from a black screen
                     error, same = compare(bytes(screen.picture), image, cols * 2)
                     square, likeness, measured = square + error, likeness + same, measured + 1
                 partial = name in ("coded", "turn")
@@ -201,7 +202,7 @@ def main():
     parser.add_argument("--size", default="120x36")
     parser.add_argument("--seeds", default="5,11,23,42,77,101")
     parser.add_argument("--skip", type=int, default=20, help="seconds of fighting before the first frame")
-    parser.add_argument("--frames", type=int, default=150)
+    parser.add_argument("--frames", type=int, default=240)
     parser.add_argument("--speeds", default="8,16,32,64,128,256,0", help="KB/s, 0 for no limit")
     parser.add_argument("--encoders", default="coded,half,turn,braille")
     parser.add_argument("--workers", type=int, default=6)

@@ -3,182 +3,148 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Starfield Rogue, the terminal space shooter in your browser</title>
-  <meta name="description" content="A seeded space-combat roguelite drawn in ANSI text by zero-dependency Python. Play the real game here on Pyodide, or install it with pipx.">
-  <meta name="theme-color" content="#020407">
+  <title>Terminal Starfield, a space game that fits down a slow line</title>
+  <meta name="description" content="A space roguelite drawn with text by Python, with no dependencies. Every frame fits the byte budget you set, so it stays playable over a slow ssh connection. Play it here.">
+  <meta name="theme-color" content="#09070c">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="canonical" href="https://terminal-starfield.vercel.app/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://terminal-starfield.vercel.app/">
-  <meta property="og:title" content="Starfield Rogue, the terminal space shooter in your browser">
-  <meta property="og:description" content="Zero-dependency Python, rendered in ANSI. The real game runs here on Pyodide.">
+  <meta property="og:title" content="Terminal Starfield">
+  <meta property="og:description" content="A space roguelite drawn with text. Every frame fits the byte budget you set.">
   <meta property="og:image" content="https://terminal-starfield.vercel.app/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preload" href="/run/wide.png" as="image" media="(min-width: 760px)">
+  <link rel="preload" href="/run/tall.png" as="image" media="(max-width: 759px)">
 </head>
 <body>
-  <a class="skip" href="#console">Skip to the game</a>
+  <a class="skip" href="#more">Skip the game</a>
 
-  <header class="marquee">
-    <a class="wordmark" href="/" aria-label="Starfield Rogue, home">
-<pre aria-hidden="true">███████╗████████╗ █████╗ ██████╗ ███████╗██╗███████╗██╗     ██████╗
-██╔════╝╚══██╔══╝██╔══██╗██╔══██╗██╔════╝██║██╔════╝██║     ██╔══██╗
-███████╗   ██║   ███████║██████╔╝█████╗  ██║█████╗  ██║     ██║  ██║
-╚════██║   ██║   ██╔══██║██╔══██╗██╔══╝  ██║██╔══╝  ██║     ██║  ██║
-███████║   ██║   ██║  ██║██║  ██║██║     ██║███████╗███████╗██████╔╝
-╚══════╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝╚═════╝</pre>
-    </a>
-    <p class="edition">Rogue 4.0 Odyssey</p>
-    <div class="readout">
-      <span class="led" aria-hidden="true"></span>
-      <span data-status>Idle</span>
-      <span class="readout-size" data-size></span>
+  <header class="bar">
+    <div class="name">
+      <h1>Terminal Starfield</h1>
+      <p>A space game drawn with text. Slow the line down and keep playing.</p>
     </div>
-    <a class="source" href="https://github.com/fortunexbt/terminal-starfield">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-      Source
-    </a>
+
+    <form class="line" aria-label="Line speed">
+      <canvas class="trace" aria-hidden="true"></canvas>
+      <input type="range" id="speed" min="0" max="6" step="1" value="3" aria-label="Line speed" aria-describedby="line-now">
+      <p class="line-label"><output for="speed" data-speed>64 KB/s</output> <span id="line-now" data-now></span></p>
+    </form>
+
+    <div class="tools">
+      <button type="button" data-sent aria-pressed="false">Show what is sent</button>
+      <button type="button" data-sound aria-pressed="true">Sound</button>
+      <a href="https://github.com/fortunexbt/terminal-starfield">Source</a>
+    </div>
   </header>
 
-  <main>
-    <section class="cabinet" aria-label="The game">
-      <div class="console" id="console" data-state="idle">
-        <div class="screen">
-          <canvas class="attract" aria-hidden="true"></canvas>
-          <div class="term"></div>
-          <div class="overlay" data-overlay>
-            <div class="power">
-              <button class="launch" type="button" data-launch>Fly</button>
-              <button class="ghost" type="button" data-launch="demo">Watch the autopilot</button>
-              <p class="power-note">Loads a Python runtime for WebAssembly once</p>
-            </div>
-            <div class="boot" hidden>
-              <ol class="boot-log" aria-live="polite"></ol>
-              <div class="meter" role="progressbar" aria-label="Loading Python" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
-            </div>
-            <div class="ended" hidden>
-              <button class="launch" type="button" data-again>Fly again</button>
-            </div>
-          </div>
-          <button class="takeover" type="button" data-takeover hidden>
-            <span class="takeover-label"><span class="hint-keys">Press <kbd>Enter</kbd> or click to fly</span><span class="hint-touch">Tap to fly</span></span>
-          </button>
-        </div>
-        <div class="pad" hidden>
-          <div class="pad-row pad-keys">
-            <button type="button" data-key="enter">Enter</button>
-            <button type="button" data-key="esc">Esc</button>
-            <button type="button" data-key="p">Pause</button>
-            <button type="button" data-key="i">Systems</button>
-            <button type="button" data-key="h">Help</button>
-          </div>
-          <div class="pad-row pad-keys">
-            <button type="button" data-key="1">1</button>
-            <button type="button" data-key="2">2</button>
-            <button type="button" data-key="3">3</button>
-            <button type="button" data-key="4">4</button>
-            <button type="button" data-key="5">5</button>
-            <button type="button" data-key="6">6</button>
-          </div>
-          <div class="pad-main">
-            <div class="dpad">
-              <button type="button" class="up" data-key="w" data-repeat aria-label="Steer up (W)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-              <button type="button" class="left" data-key="a" data-repeat aria-label="Steer left (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-              <button type="button" class="right" data-key="d" data-repeat aria-label="Steer right (D)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-              <button type="button" class="down" data-key="s" data-repeat aria-label="Steer down (S)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-            </div>
-            <div class="arms">
-              <button type="button" class="fire" data-key=" " data-repeat>Fire</button>
-              <button type="button" data-key="e">Nova</button>
-              <button type="button" data-key="m">Seeker</button>
-              <button type="button" data-key="b" data-repeat>Boost</button>
-              <button type="button" data-key="f">Auto</button>
-            </div>
-          </div>
-        </div>
+  <section class="stage" aria-label="The game" tabindex="-1">
+    <picture class="poster">
+      <source media="(max-width: 759px)" srcset="/run/tall.png">
+      <img src="/run/wide.png" alt="" fetchpriority="high">
+    </picture>
+    <canvas class="screen" role="img" aria-label="Terminal Starfield being played: a ship fights beside a ringed planet, drawn with coloured text characters"></canvas>
+    <p class="say" role="status" data-say></p>
+    <div class="after" data-after hidden>
+      <button type="button" data-copy-run>Copy this run as text</button>
+    </div>
+  </section>
+
+  <div class="pad" aria-label="Ship controls">
+    <button type="button" data-key="f">Dash</button>
+    <button type="button" data-key="q">Seeker</button>
+    <button type="button" data-key="e">Nova</button>
+    <button type="button" data-key="p">Pause</button>
+  </div>
+
+  <main id="more">
+    <section class="race">
+      <div class="words">
+        <h2>The same fight down the same line</h2>
+        <p>Both pictures are four seconds of one fight. Both get the same number of bytes a second. The left one is this game's encoder. The right one is the usual way to draw in a terminal: half blocks, 24-bit colour, and only the cells that changed.</p>
+        <fieldset class="speeds">
+          <legend>Line speed</legend>
+          <label><input type="radio" name="race" value="16"><span>16 KB/s</span></label>
+          <label><input type="radio" name="race" value="32" checked><span>32 KB/s</span></label>
+          <label><input type="radio" name="race" value="64"><span>64 KB/s</span></label>
+          <label><input type="radio" name="race" value="128"><span>128 KB/s</span></label>
+        </fieldset>
       </div>
-
-      <div class="deck">
-        <div class="pitch">
-          <h1>A space combat roguelite that lives in your terminal</h1>
-          <p>Fifteen waves, three hulls and three flagships, drawn in ANSI text by 3,400 lines of Python with no dependencies. The screen above runs that same Python in your browser.</p>
-        </div>
-
-        <div class="panel" aria-label="Main controls">
-          <div class="cluster">
-            <span class="cap cap-w">W</span><span class="cap cap-a">A</span><span class="cap cap-s">S</span><span class="cap cap-d">D</span>
-            <span class="cap-note">Steer</span>
-          </div>
-          <div class="cluster">
-            <span class="cap cap-space">Space</span>
-            <span class="cap-note">Fire</span>
-          </div>
-          <div class="cluster cluster-row">
-            <span class="cap">F</span> Auto
-            <span class="cap">M</span> Seeker
-            <span class="cap">E</span> Nova
-            <span class="cap">B</span> Boost
-          </div>
-        </div>
-
-        <div class="install">
-          <p class="install-label" id="install-label">Install it for your own terminal</p>
-          <div class="command" aria-labelledby="install-label">
-            <code><span class="prompt" aria-hidden="true">$ </span>pipx install git+https://github.com/fortunexbt/terminal-starfield</code>
-            <button type="button" class="copy" data-copy="pipx install git+https://github.com/fortunexbt/terminal-starfield">Copy</button>
-          </div>
-        </div>
+      <div class="pair">
+        <figure><canvas data-race="coded"></canvas><figcaption>This encoder <b data-race-now="coded"></b></figcaption></figure>
+        <figure><canvas data-race="half"></canvas><figcaption>Half blocks, changed cells <b data-race-now="half"></b></figcaption></figure>
       </div>
     </section>
 
-    <section class="how" aria-labelledby="how-title">
-      <h2 id="how-title">Nothing was ported</h2>
-      <p>The browser build copies the nine modules in <code>terminal_starfield/</code> into Pyodide, CPython compiled to WebAssembly, and runs them in a Web Worker. A 30-line <code>BrowserTTY</code> class stands in for the terminal session. It hands keystrokes from xterm.js to the game's own escape-sequence decoder and sends back the ANSI frame the game would have written to your TTY.</p>
-<pre class="pipeline" aria-label="One frame, start to finish">┌ xterm.js ──────────┐   ┌ KeyDecoder.feed() ─┐   ┌ Flight.step() ─────┐
-│ keys and mouse     │──▶│ arrows, SGR mouse, │──▶│ 120 Hz fixed-step  │
-│ as bytes           │   │ Esc                │   │ simulation         │
-└────────────────────┘   └────────────────────┘   └─────────┬──────────┘
-                                                            │
-              ┌ xterm.js ──────────┐   ┌ Renderer.frame() ──▼┐
-              │ repaints the rows  │◀──│ 24-bit ANSI,        │
-              │ that changed       │   │ Braille subcells    │
-              └────────────────────┘   └─────────────────────┘</pre>
-      <p>Finished campaign and endless runs go into the game's own flight log, which this page keeps in your browser's storage, so the flight deck remembers your best score.</p>
+    <section class="proof">
+      <div class="words">
+        <h2>How close it gets</h2>
+        <p data-proof-intro></p>
+        <p>The picture is moving all the time, so nothing here reaches a perfect score on a slow line. With no limit, plain half blocks match this encoder and cost less processor time. The point is what happens when there is a limit.</p>
+      </div>
+      <figure class="chart" data-chart></figure>
     </section>
 
-    <section class="controls" aria-labelledby="controls-title">
-      <h2 id="controls-title">Flight controls</h2>
-      <dl>
-        <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Steer the flight vector. On the flight deck, pick a hull and a mode.</dd></div>
-        <div><dt><kbd>Enter</kbd></dt><dd>Deploy from the flight deck</dd></div>
-        <div><dt><kbd>Space</kbd></dt><dd>Fire photons. Shots build heat.</dd></div>
-        <div><dt><kbd>F</kbd></dt><dd>Auto-fire while a target is in the sight</dd></div>
-        <div><dt><kbd>M</kbd></dt><dd>Launch a seeker at a locked target</dd></div>
-        <div><dt><kbd>E</kbd></dt><dd>Nova clears nearby plasma and costs 35 energy</dd></div>
-        <div><dt><kbd>B</kbd></dt><dd>Boost</dd></div>
-        <div><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Throttle</dd></div>
-        <div><dt><kbd>1</kbd>&ndash;<kbd>6</kbd></dt><dd>Pick upgrades, refit services and routes</dd></div>
-        <div><dt><kbd>I</kbd> <kbd>H</kbd> <kbd>P</kbd></dt><dd>Ship systems, manual, pause</dd></div>
-        <div><dt><kbd>Q</kbd></dt><dd>Quit to the shell</dd></div>
-        <div><dt>Mouse</dt><dd>Point to steer, click to fire, right-click for a seeker, wheel for throttle</dd></div>
-      </dl>
+    <section class="how">
+      <div class="words">
+        <h2>How a frame gets that small</h2>
+        <p>The encoder keeps its own copy of what your terminal shows. Every frame it compares that copy with the new picture, quarter cell by quarter cell, and sends the most wrong cells until the bytes run out.</p>
+        <p>Each cell goes out in the cheapest form that is close enough: two colours split by one of sixteen block characters, a run of plain spaces, a colour that is already set, or a palette entry instead of a full 24-bit colour. When the budget is tight, close enough gets looser.</p>
+        <p>Over ssh the game asks your terminal for its cursor position after every frame. The reply comes back once the frame is drawn, so the game knows how fast the line really is and sets the budget itself.</p>
+      </div>
+      <div class="cell" data-cell>
+        <canvas data-cell-view role="img" aria-label="A magnified patch of the picture above"></canvas>
+        <p data-cell-text></p>
+      </div>
     </section>
 
-    <section class="get" aria-labelledby="get-title">
-      <h2 id="get-title">Play it where it belongs</h2>
-      <p>Python 3.9 or newer on macOS, Linux or Windows through WSL. Any terminal with 24-bit colour shows the full artwork, and <code>--ascii</code> covers the rest.</p>
-<pre class="shell"><code><span class="prompt">$</span> pipx install git+https://github.com/fortunexbt/terminal-starfield
-<span class="prompt">$</span> starfield
-<span class="prompt">$</span> starfield --demo
-<span class="prompt">$</span> starfield --mode endless --seed 7 --mouse</code></pre>
+    <section class="crews">
+      <h2>Who you meet</h2>
+      <article>
+        <canvas data-still="wreckers" role="img" aria-label="Wreckers diving at the ship"></canvas>
+        <h3>Wreckers</h3>
+        <p>They dive, fire, and break off when you aim at them. Hookships steal the salvage you shot loose and run with it. Their flagship throws its cargo at you, then itself.</p>
+      </article>
+      <article>
+        <canvas data-still="line" role="img" aria-label="The Line in formation"></canvas>
+        <h3>The Line</h3>
+        <p>A navy with nobody left to serve. They hold formation and fire one volley together with one gap in it. The Warden shields all of them except itself.</p>
+      </article>
+      <article>
+        <canvas data-still="choir" role="img" aria-label="The Choir circling"></canvas>
+        <h3>The Choir</h3>
+        <p>Machines that fire at where you are about to be. Leeches knock out a system for seven seconds. Break one Mote and the charge jumps to the next.</p>
+      </article>
+    </section>
+
+    <section class="odds">
+      <div class="words">
+        <h2>How hard it is</h2>
+        <p data-odds-intro></p>
+      </div>
+      <figure class="chart" data-odds></figure>
+    </section>
+
+    <section class="get">
+      <div class="words">
+        <h2>Fly it in your own terminal</h2>
+        <p>Python 3.9 or newer on macOS or Linux, or Windows through WSL. Nothing else to install.</p>
+      </div>
+      <ul class="commands">
+        <li><code>pipx install git+https://github.com/fortunexbt/terminal-starfield</code><button type="button" data-copy>Copy</button><span>Installs it.</span></li>
+        <li><code>starfield --daily</code><button type="button" data-copy>Copy</button><span>One shared run a day. Same sky, same ship, no unlocks.</span></li>
+        <li><code>ssh -t you@far-away starfield</code><button type="button" data-copy>Copy</button><span>Finds the speed of the line by itself. Press L to watch it.</span></li>
+        <li><code>starfield --replay last.flight --cast last.cast</code><button type="button" data-copy>Copy</button><span>Turns a saved flight into an asciinema recording.</span></li>
+      </ul>
     </section>
   </main>
 
-  <footer class="foot">
-    MIT licensed. Built by <a href="https://github.com/fortunexbt">fortunexbt</a>.
-    Runs on <a href="https://pyodide.org">Pyodide</a> and <a href="https://xtermjs.org">xterm.js</a>.
+  <footer>
+    <p>MIT licensed, by <a href="https://github.com/fortunexbt">fortunexbt</a>. Python runs in your browser on <a href="https://pyodide.org">Pyodide</a>. Type is B612, drawn for Airbus cockpits. Your flight log stays in this browser.</p>
   </footer>
 
   <script type="module" src="/src/main.js"></script>

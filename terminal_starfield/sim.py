@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from .content import (
     COOLING, CRITICAL, DASH_TIME, ENGINES, FIRE_RATE, GUNS, HARM, HULLS, KINDS, LOCK_TIME, MAX_PIPS, REGEN_DELAY, SENSORS,
-    SHIELD_CAP, SHIELD_REGEN, SHIELDS, SHIP_SPEED, TOUGHNESS, WARNING,
+    SHIELD_CAP, SHIELD_REGEN, SHIELDS, SHIP_SPEED, TEMPO, TOUGHNESS, WARNING,
 )
 from .dmath import TAU, Rng, clamp, cos, length, sin
 
@@ -164,7 +164,7 @@ class Battle:
         toughness = TOUGHNESS[min(sector, 5)] + max(0, sector - 5) * 0.5
         self.toughness = toughness * (1.15 if depth >= 1 else 1.0)
         self.boss_scale = boss_scale
-        self.tempo = 1.3 + 0.16 * min(sector, 5)
+        self.tempo = TEMPO[min(sector, 5)]
         self.harm = HARM[min(sector, 5)] + max(0, sector - 5) * 0.4
         self.warning_scale = 0.8 if depth >= 2 else 1.0
         self.field = field
@@ -1193,14 +1193,14 @@ def _conductor(battle: Battle, foe: Foe, dt: float) -> None:
             if index in (gap, (gap + 1) % 9):
                 continue
             angle = index * TAU / 9 + foe.phase
-            battle._shoot(foe, ship.x + cos(angle) * 2.5, ship.y + sin(angle) * 2.0, 30.0, 8.0, "note")
-        battle._shoot(foe, ship.x, ship.y, 30.0, 8.0, "note")
+            battle._shoot(foe, ship.x + cos(angle) * 2.5, ship.y + sin(angle) * 2.0, 30.0, 7.0, "note")
+        battle._shoot(foe, ship.x, ship.y, 30.0, 7.0, "note")
     elif foe.stage == 2:
-        foe.fire = 0.17
+        foe.fire = 0.20
         turn = foe.beat * 0.61
         reach = 1.0 + (foe.beat % 24) * 0.25
         kind = "ion" if foe.beat % 24 == 0 else "note"
-        battle._shoot(foe, cos(turn) * reach * 1.15, sin(turn) * reach * 0.7, 29.0, 7.0, kind, 0.85 if kind == "ion" else SHIP_RADIUS)
+        battle._shoot(foe, cos(turn) * reach * 1.15, sin(turn) * reach * 0.7, 29.0, 6.0, kind, 0.85 if kind == "ion" else SHIP_RADIUS)
         if foe.beat % 12 == 0:
             tx, ty = battle._lead(foe, 34.0)
             battle._shoot(foe, tx, ty, 34.0, 7.0, "note")
@@ -1213,7 +1213,7 @@ def _conductor(battle: Battle, foe: Foe, dt: float) -> None:
                 continue
             qx, qy = (-1.0 if quarter % 2 == 0 else 1.0), (-1.0 if quarter < 2 else 1.0)
             for index in range(6):
-                battle._shoot(foe, qx * (1.0 + (index % 3) * 2.4), qy * (0.9 + (index // 3) * 2.2), 29.0, 8.0, "note", 1.05)
+                battle._shoot(foe, qx * (1.0 + (index % 3) * 2.4), qy * (0.9 + (index // 3) * 2.2), 29.0, 6.5, "note", 1.05)
 
 
 BEHAVIOUR = {

@@ -6,7 +6,7 @@ quarter of each cell looks like.
 
 import re
 
-TOKEN = re.compile(r"\x1b\[([?>]?)([0-9;]*)([A-Za-z])|([^\x1b])")
+TOKEN = re.compile(r"\x1b\[([?>]?)([0-9;]*)([@A-Za-z])|(\n|[^\x1b])")
 QUADRANTS = {" ": 0, "▘": 1, "▝": 2, "▀": 3, "▖": 4, "▌": 5, "▞": 6, "▛": 7, "▗": 8, "▚": 9, "▐": 10, "▜": 11, "▄": 12, "▙": 13, "▟": 14, "█": 15}
 # Share of a quarter cell that the two Braille dots in it cover when both are set (a dot is about 0.4 of its slot).
 BRAILLE_COVER = 0.4
@@ -29,6 +29,7 @@ class Terminal:
         self.ink, self.paper = (255, 255, 255), (0, 0, 0)
         self.x = self.y = 0
         self.rest = b""
+        self.region = (1, rows)
         self.writes = 0
 
     def feed(self, data):
@@ -45,7 +46,7 @@ class Terminal:
             if byte < 0x80:
                 break
         tail = data.rfind(b"\x1b", max(0, len(data) - 48))
-        if tail >= 0 and not re.match(rb"\x1b\[[?>]?[0-9;]*[A-Za-z]", data[tail:]):
+        if tail >= 0 and not re.match(rb"\x1b\[[?>]?[0-9;]*[@A-Za-z]", data[tail:]):
             keep = max(keep, len(data) - tail)
         self.rest = data[len(data) - keep:] if keep else b""
         if keep:
@@ -56,7 +57,9 @@ class Terminal:
                 raise ValueError("cannot read {!r}".format(text[position:position + 20]))
             position = match.end()
             private, body, final, char = match.groups()
-            if char:
+            if char == "\n":
+                self.y += 1
+            elif char:
                 self._put(char)
             elif private:
                 if final not in "hlu":
@@ -65,9 +68,16 @@ class Terminal:
                 self._sgr(body)
             elif final == "H":
                 fields = [int(f or 1) for f in body.split(";")] if body else [1, 1]
-                self.y, self.x = fields[0] - 1, fields[1] - 1
+                self.y, self.x = fields[0] - 1, (fields[1] if len(fields) > 1 else 1) - 1
             elif final == "C":
                 self.x += int(body or 1)
+            elif final == "r":
+                self.region = tuple(int(f) for f in body.split(";")) if body else (1, self.rows)
+                self.x = self.y = 0
+            elif final in "ST":
+                self._scroll(1 if final == "S" else -1)
+            elif final in "P@":
+                self._slide(1 if final == "P" else -1)
             elif final == "J":
                 self.glyphs = [" "] * (self.cols * self.rows)
                 self.picture[:] = bytes((*self.paper, 0)) * (self.cols * self.rows * 4)
@@ -75,6 +85,29 @@ class Terminal:
                 raise ValueError("unknown sequence " + final)
         if position != len(text):
             raise ValueError("cannot read {!r}".format(text[position:position + 20]))
+
+    # What a scroll uncovers differs between terminals, so here it is a colour nobody would leave there.
+    BLANK = bytes((255, 0, 255, 0))
+
+    def _scroll(self, step):
+        first, last, size = self.region[0] - 1, self.region[1], self.cols * 16
+        block = self.picture[first * size:last * size]
+        blank = self.BLANK * (self.cols * 4)
+        self.picture[first * size:last * size] = block[size:] + blank if step > 0 else blank + block[:-size]
+        glyphs = self.glyphs[first * self.cols:last * self.cols]
+        empty = [" "] * self.cols
+        self.glyphs[first * self.cols:last * self.cols] = glyphs[self.cols:] + empty if step > 0 else empty + glyphs[:-self.cols]
+
+    def _slide(self, step):
+        if self.x:
+            raise ValueError("rows only slide as a whole")
+        for line in (self.y * 2, self.y * 2 + 1):
+            a, b = line * self.cols * 8, (line + 1) * self.cols * 8
+            row = self.picture[a:b]
+            self.picture[a:b] = row[8:] + self.BLANK * 2 if step > 0 else self.BLANK * 2 + row[:-8]
+        a, b = self.y * self.cols, (self.y + 1) * self.cols
+        row = self.glyphs[a:b]
+        self.glyphs[a:b] = row[1:] + [" "] if step > 0 else [" "] + row[:-1]
 
     def _sgr(self, body):
         codes = [int(c or 0) for c in body.split(";")]

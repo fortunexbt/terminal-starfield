@@ -185,13 +185,17 @@ class Pilot:
         ship = battle.ship
         if battle.ticks - self.routed < 45:
             return None
-        cap = ship.shield_cap()
-        if ship.shield < cap * 0.35 and ship.regen_delay <= 0.8:
+        share = ship.shield / ship.shield_cap()
+        boss = any(foe.spec.cost == 0 for foe in battle.foes)
+        if share < 0.45 and ship.regen_delay <= 0.7:
             goal = {SHIELDS: 4, ENGINES: 2, GUNS: 1, SENSORS: 1}
-        elif marks >= 5:
-            goal = {ENGINES: 3, SENSORS: 2, SHIELDS: 2, GUNS: 1}
-        elif ship.heat > 72 or battle.offset < 2.0:
+        elif share < 0.3:
+            # Too soon after a hit for the shield to recover, so do not get hit again.
+            goal = {ENGINES: 4, SENSORS: 2, SHIELDS: 1, GUNS: 1}
+        elif boss or battle.offset < 2.2 or ship.heat > 72:
             goal = {GUNS: 4, ENGINES: 2, SHIELDS: 1, SENSORS: 1}
+        elif marks >= 4:
+            goal = {ENGINES: 3, GUNS: 2, SHIELDS: 2, SENSORS: 1}
         else:
             goal = {GUNS: 3, ENGINES: 2, SHIELDS: 2, SENSORS: 1}
         spare = ship.reactor - sum(goal.values())

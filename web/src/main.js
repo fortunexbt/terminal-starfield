@@ -1,211 +1,459 @@
-import '@fontsource/ibm-plex-sans/latin-400.css';
-import '@fontsource/ibm-plex-sans/latin-500.css';
-import '@fontsource/ibm-plex-mono/latin-400.css';
-import '@fontsource/ibm-plex-mono/latin-500.css';
-import '@fontsource/ibm-plex-mono/latin-600.css';
 import './style.css';
-import { runAttract } from './attract.js';
+import { Grid, Painter, readRun } from './screen.js';
+import { Sound } from './sound.js';
+import { sections } from './sections.js';
 
-const consoleEl = document.querySelector('.console');
-const overlay = consoleEl.querySelector('[data-overlay]');
-const power = overlay.querySelector('.power');
-const boot = overlay.querySelector('.boot');
-const bootLog = overlay.querySelector('.boot-log');
-const meter = overlay.querySelector('.meter');
-const ended = overlay.querySelector('.ended');
-const takeover = consoleEl.querySelector('[data-takeover]');
-const status = document.querySelector('[data-status]');
-const sizeLabel = document.querySelector('[data-size]');
-const pad = consoleEl.querySelector('.pad');
-const touch = matchMedia('(pointer: coarse)').matches;
-const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const saveData = navigator.connection?.saveData === true;
-const stopAttract = runAttract(consoleEl.querySelector('.attract'));
+const $ = (selector) => document.querySelector(selector);
+const SPEEDS = [8, 16, 32, 64, 128, 256, 0];
+const FPS = 30;
+const wide = matchMedia('(min-width: 760px)').matches;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const stage = $('.stage');
+const canvas = $('.screen');
+const painter = new Painter(canvas);
+const sound = new Sound();
 
-const PAD_KEYS = { enter: '\r', esc: '\x1b' };
-const PILOT_ARGV = touch ? ['--auto-fire'] : ['--mouse'];
-const DEMO_ARGV = ['--demo'];
-let game = null;
-// "attract" while the autopilot flies and the page is waiting for a player.
-let mode = null;
+let grid = new Grid(wide ? 144 : 46, wide ? 44 : 40);
+let tape = null;            // the recorded run's header
+const frames = [];
+let at = 0;                 // next recorded frame
+let taped = false;          // the whole recording has arrived
+let playing = !calm;
+let live = false;
+let booted = false;
+let handover = -1;          // the recorded frame Python takes over at
+let share = 0;
+let busy = false;           // a frame is being made in the worker
+let status = { pilot: true, phase: 'battle', screen: 'run' };
+let wants = false;          // someone pressed a key before Python was ready
+let visible = true;
+let events = [];
+let pointer = null;
+let worker = null;
+let clock = 0;
+let last = 0;
+const sizes = new Uint32Array(120);
+let error = 0;
+let rate = 0;
 
-function setState(state, label) {
-  consoleEl.dataset.state = state;
-  status.textContent = label;
-}
+// The line
 
-function setProgress(fraction) {
-  meter.style.setProperty('--progress', fraction.toFixed(3));
-  meter.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
-}
+const speed = $('#speed');
+const trace = $('.trace');
+const pen = trace.getContext('2d');
+const SPECTRUM = ['#230a37', '#792be2', '#8230ff', '#305cfe', '#135b65', '#2ff8be', '#187f50', '#2def49', '#d8ea2c', '#ff9a30', '#df392a', '#e02f50', '#d3284b', '#ce273d', '#7c2433'];
+const budget = () => Math.floor(SPEEDS[speed.value] * 1000 / FPS);
+const label = (kbs) => (kbs ? `${kbs} KB/s` : 'No limit');
 
-function logLine(text) {
-  const line = document.createElement('li');
-  line.textContent = text;
-  bootLog.append(line);
-  return line;
-}
-
-let downloadLine = null;
-function onProgress(progress) {
-  if (progress.stage === 'download') {
-    const share = progress.received / progress.total;
-    downloadLine ??= logLine('');
-    downloadLine.textContent = `Fetching CPython 3.14 for WebAssembly  ${Math.floor(share * 100)}%`;
-    setProgress(share * 0.8);
-  } else if (progress.stage === 'start') {
-    logLine('Starting the interpreter');
-    setProgress(0.86);
-  } else if (progress.stage === 'install') {
-    logLine(`Copying terminal_starfield, ${progress.modules} modules`);
-    setProgress(0.93);
-  } else if (progress.stage === 'import') {
-    logLine('Importing the game, opening the TTY');
-    setProgress(0.98);
+function drawTrace() {
+  const { width, height } = trace;
+  pen.clearRect(0, 0, width, height);
+  const cap = budget() || Math.max(...sizes, 1);
+  const step = width / sizes.length;
+  const top = height * 0.12;
+  for (let i = 0; i < sizes.length; i++) {
+    const tall = Math.min(1, sizes[i] / cap) * (height - top);
+    pen.fillStyle = SPECTRUM[Math.floor(i / sizes.length * SPECTRUM.length)];
+    pen.fillRect(Math.floor(i * step), height - tall, Math.max(1, Math.ceil(step) - 1), tall);
   }
+  pen.fillStyle = '#eee5d6';
+  pen.globalAlpha = 0.55;
+  if (budget()) pen.fillRect(0, Math.round(top), width, Math.max(1, devicePixelRatio));
+  pen.globalAlpha = 1;
 }
 
-function halt(message) {
-  power.hidden = true;
-  takeover.hidden = true;
-  boot.hidden = false;
-  logLine(`Launch failed: ${message}`).className = 'boot-error';
-  logLine('Reload the page to try again. The game needs WebAssembly and module workers.');
-  setState('error', 'Halted');
+function note(size) {
+  sizes.copyWithin(0, 1);
+  sizes[sizes.length - 1] = size;
+  rate += (size * FPS / 1000 - rate) * 0.08;
 }
 
-function showLive() {
-  if (mode === 'handover') {
-    mode = 'pilot';
-    game.restart(PILOT_ARGV);
-    game.focus();
-    return;
-  }
-  setProgress(1);
-  stopAttract();
-  boot.hidden = true;
-  ended.hidden = true;
-  takeover.hidden = mode !== 'attract';
-  pad.hidden = !touch || mode === 'attract';
-  const label = { attract: 'Autopilot demo', demo: 'Autopilot, any key takes over', pilot: 'Live, Python 3.14 on WebAssembly' };
-  setState('live', label[mode]);
+function showLine() {
+  $('[data-speed]').textContent = label(SPEEDS[live ? speed.value : SPEEDS.indexOf(tape?.speed ?? 64)]);
+  const ready = live || !worker ? '' : ` Python ${Math.round(share * 100)}%`;
+  const picture = error ? `, picture ${(100 - error * 100).toFixed(1)}% right` : '';
+  $('[data-now]').textContent = live || Number(speed.value) === SPEEDS.indexOf(tape?.speed)
+    ? `${(sizes[sizes.length - 1]).toLocaleString('en')} bytes a frame${wide ? picture : ''}${ready && wide ? '.' + ready : ''}`
+    : `${label(SPEEDS[speed.value])} once Python is ready, ${Math.round(share * 100)}%`;
 }
 
-async function launch(next) {
-  mode = next;
-  setState('booting', 'Booting');
-  power.hidden = true;
-  boot.hidden = false;
-  setProgress(0);
-  logLine('Requesting runtime from cdn.jsdelivr.net');
-
-  const { startGame } = await import('./game.js');
-  game = await startGame({
-    host: consoleEl.querySelector('.term'),
-    argv: next === 'pilot' ? PILOT_ARGV : DEMO_ARGV,
-    touch,
-    events: {
-      onProgress,
-      onSize: (cols, rows) => { sizeLabel.textContent = `${cols}×${rows}`; },
-      onReady: showLive,
-      // The autopilot ignores the keyboard; the first key hands the ship to the player instead.
-      onInput: () => {
-        if (mode !== 'attract') return true;
-        fly();
-        return false;
-      },
-      onExit: () => {
-        ended.hidden = false;
-        takeover.hidden = true;
-        setState('ended', 'Exited to shell');
-        ended.querySelector('button').focus();
-      },
-      onNotice: (text) => logLine(text),
-      onError: halt,
-    },
-  });
-}
-
-function fly() {
-  if (consoleEl.dataset.state === 'idle') {
-    launch('pilot').catch((error) => halt(error.message));
-    return;
-  }
-  if (mode === 'attract' && consoleEl.dataset.state === 'booting') {
-    // Still loading: skip the autopilot and open the flight deck as soon as Python is up.
-    mode = 'handover';
-    takeover.hidden = true;
-    return;
-  }
-  if (mode === 'attract') {
-    mode = 'pilot';
-    takeover.hidden = true;
-    status.textContent = 'Opening the flight deck';
-    game.restart(PILOT_ARGV);
-  }
-  game.focus();
-}
-
-takeover.addEventListener('click', fly);
-
-overlay.querySelectorAll('[data-launch]').forEach((button) => {
-  button.addEventListener('click', () => {
-    if (button.dataset.launch === 'demo') launch('demo').catch((error) => halt(error.message));
-    else fly();
-  });
+speed.addEventListener('input', () => {
+  boot();
+  showLine();
+  drawTrace();
 });
 
-document.addEventListener('keydown', (event) => {
-  const idleFocus = document.activeElement === document.body;
-  if (event.key === 'Enter' && idleFocus && (mode === 'attract' || consoleEl.dataset.state === 'idle')) {
-    event.preventDefault();
-    fly();
+// Messages on the picture
+
+let quiet = 0;
+function say(text, seconds = 3) {
+  $('[data-say]').textContent = text;
+  $('[data-say]').classList.add('on');
+  clearTimeout(quiet);
+  if (seconds) quiet = setTimeout(() => $('[data-say]').classList.remove('on'), seconds * 1000);
+}
+
+// Size
+
+function fit() {
+  const box = stage.getBoundingClientRect();
+  if (live && !fit.locked) {
+    const cols = wide ? Math.max(96, Math.min(168, Math.round(box.width / 10))) : 46;
+    const cell = box.width / cols;
+    const rows = Math.max(wide ? 30 : 34, Math.min(wide ? 60 : 52, Math.round(box.height / (cell * 2.04))));
+    if (cols !== grid.cols || rows !== grid.rows) fit.next = [cols, rows];
   }
+  // Cells may stretch a little to fill the window. Past that, the picture keeps its shape.
+  let width = box.width;
+  let height = box.height;
+  const shape = (height / grid.rows) / (width / grid.cols);
+  if (shape > 2.4) height = width / grid.cols * 2.4 * grid.rows;
+  if (shape < 1.72) width = height / grid.rows / 1.72 * grid.cols;
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  for (const element of [canvas, $('.poster img')]) {
+    element.style.width = `${width}px`;
+    element.style.height = `${height}px`;
+  }
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  trace.width = trace.clientWidth * ratio;
+  trace.height = trace.clientHeight * ratio;
+  painter.paint(grid);
+  drawTrace();
+}
+fit.locked = true;
+fit.next = null;
+addEventListener('resize', () => {
+  fit.locked = false;
+  fit();
 });
 
-ended.querySelector('[data-again]').addEventListener('click', () => {
-  ended.hidden = true;
-  mode = 'pilot';
-  setState('booting', 'Restarting');
-  game.restart(PILOT_ARGV);
-  game.focus();
-});
+// The recording
 
-function bindPad(button) {
-  const key = PAD_KEYS[button.dataset.key] ?? button.dataset.key;
-  let delay = 0;
-  let repeat = 0;
-  const release = () => {
-    clearTimeout(delay);
-    clearInterval(repeat);
-    button.classList.remove('held');
-  };
-  button.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
-    button.setPointerCapture(event.pointerId);
-    button.classList.add('held');
-    game?.send(key);
-    if ('repeat' in button.dataset) {
-      // Matches a terminal's key repeat: a pause, then a steady stream.
-      delay = setTimeout(() => { repeat = setInterval(() => game?.send(key), 45); }, 220);
+async function load() {
+  for await (const part of readRun(`/run/${wide ? 'wide' : 'tall'}.run.gz`)) {
+    if (!tape) {
+      tape = part;
+      grid = new Grid(tape.cols, tape.rows);
+      speed.value = SPEEDS.indexOf(tape.speed);
+      fit();
+      continue;
     }
-  });
-  button.addEventListener('pointerup', release);
-  button.addEventListener('pointercancel', release);
-  button.addEventListener('lostpointercapture', release);
-  button.addEventListener('click', (event) => {
-    if (event.detail === 0) game?.send(key);
+    frames.push(part);
+    if (frames.length === 1) {
+      step();
+      painter.paint(grid);
+      $('.poster').classList.add('gone');
+    }
+  }
+  taped = true;
+}
+
+function step() {
+  if (at >= frames.length) {
+    if (!taped) return;
+    at = 0;
+    handover = -1;
+    if (booted) meet();
+  }
+  grid.age();
+  grid.write(frames[at]);
+  note(tape.bytes?.[at] ?? new TextEncoder().encode(frames[at]).length);
+  if (tape.errors) error = tape.errors[Math.floor(at / tape.every)] ?? error;
+  at++;
+}
+
+// Python
+
+function boot() {
+  if (worker) return;
+  worker = new Worker(new URL('./engine.worker.js', import.meta.url), { type: 'module' });
+  worker.onmessage = ({ data }) => replies[data.type](data);
+  worker.postMessage({ type: 'boot' });
+}
+
+/** Agree on a recorded frame a little ahead. Python flies there while the recording keeps playing. */
+function meet(lead = 75) {
+  handover = -2;
+  const target = Math.min(at + lead, frames.length - 1);
+  worker.postMessage({ type: 'attach', run: JSON.stringify(tape), target });
+}
+
+const replies = {
+  progress(data) {
+    share = data.share;
+  },
+  booted() {
+    booted = true;
+    if (tape) meet(playing ? 75 : 0);
+  },
+  attached({ target, took, signature }) {
+    if (at > target + 1) {
+      meet(Math.ceil(took / 1000 * FPS * 1.5) + 30);
+      return;
+    }
+    handover = target;
+    window.dispatchEvent(new CustomEvent('starfield:attached', { detail: { target, signature } }));
+  },
+  frame(data) {
+    busy = false;
+    if (data.cols !== grid.cols || data.rows !== grid.rows) {
+      grid = new Grid(data.cols, data.rows);
+      fit();
+    }
+    grid.age();
+    grid.write(data.text);
+    painter.paint(grid);
+    const next = JSON.parse(data.status);
+    note(next.bytes);
+    if (next.error >= 0) error = next.error;
+    sound.play(next.heard);
+    if (status.pilot && !next.pilot) {
+      sound.start();
+      canvas.setAttribute('aria-label', 'Terminal Starfield. You are flying.');
+    }
+    status = next;
+    sound.hum(next.phase === 'battle' && next.screen === 'run' && !next.paused ? 0.05 : 0);
+    document.body.classList.toggle('flying', !next.pilot && next.phase === 'battle' && !next.paused);
+    $('[data-after]').hidden = !next.share;
+    if (next.saved) download(next.saved);
+    pad();
+    perf.worker.push(data.took);
+    if (perf.worker.length > 300) perf.worker.shift();
+  },
+  notice({ text }) {
+    say(text, 5);
+  },
+  error({ message }) {
+    busy = false;
+    console.error(message);
+    if (!live) say('Python could not start here, so this stays a recording. The commands below run the game on your machine.', 0);
+  },
+};
+
+function goLive() {
+  const { image, letters } = grid.snapshot();
+  worker.postMessage({ type: 'adopt', cols: grid.cols, rows: grid.rows, image, letters: JSON.stringify(letters) }, [image.buffer]);
+  live = true;
+  if (wants) {
+    events.unshift(['down', '\t'], ['up', '\t']);
+    say(wide ? 'You have the ship. W A S D or the mouse to fly, Space to fire.' : 'You have the ship. Drag to fly. The guns fire on their own.', 4);
+  }
+}
+
+// The clock
+
+const perf = window.starfield = { main: [], worker: [], get live() { return live; }, get status() { return status; }, get grid() { return grid; }, get at() { return at; }, get handover() { return handover; } };
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (!visible || document.hidden) return;
+  const began = performance.now();
+  clock += dt;
+  if (live) {
+    if (!busy && clock >= 1 / FPS - 0.004) {
+      flushPointer();
+      if (fit.next && status.screen) {
+        fit.wanted = fit.next;
+        fit.next = null;
+      }
+      const [cols, rows] = fit.wanted ?? [grid.cols, grid.rows];
+      busy = true;
+      worker.postMessage({ type: 'frame', events: JSON.stringify(events), dt: Math.min(0.1, clock), cols, rows, budget: budget() });
+      events = [];
+      clock = 0;
+    }
+  } else if (playing && tape && clock >= 1 / FPS) {
+    clock = Math.min(clock - 1 / FPS, 1 / FPS);
+    if (handover >= 0 && at >= handover) goLive();
+    else {
+      step();
+      painter.paint(grid);
+    }
+  } else if (!playing && handover >= 0) {
+    playing = true;
+  }
+  if (Math.floor(now / 200) !== tick.last) {
+    tick.last = Math.floor(now / 200);
+    showLine();
+  }
+  drawTrace();
+  perf.main.push(performance.now() - began);
+  if (perf.main.length > 600) perf.main.shift();
+}
+
+// Hands
+
+const KEYS = { ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Enter: '\r', Escape: 'ESC', ' ': ' ' };
+function named(event) {
+  if (KEYS[event.key]) return KEYS[event.key];
+  if (/^Key[WASD]$/.test(event.code)) return event.code[3].toLowerCase();
+  return event.key.length === 1 ? event.key.toLowerCase() : '';
+}
+
+function reach() {
+  boot();
+  sound.start();
+  if (!live && !wants) {
+    wants = true;
+    say(calm && !playing ? 'Starting Python. You fly as soon as it is ready.' : 'You have the ship as soon as Python is ready. Until then this is a recording.', 4);
+  }
+}
+
+const busyWith = (target) => target.closest?.('input, a, button, main');
+addEventListener('keydown', (event) => {
+  if (!visible || event.metaKey || event.ctrlKey || event.altKey || busyWith(event.target)) return;
+  const key = named(event);
+  if (!key) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (!live) {
+    reach();
+    return;
+  }
+  events.push(['down', key]);
+});
+addEventListener('keyup', (event) => {
+  const key = named(event);
+  if (live && key) events.push(['up', key]);
+});
+addEventListener('blur', () => live && events.push(['blur']));
+
+const cellAt = (event) => {
+  const box = canvas.getBoundingClientRect();
+  return [1 + (event.clientX - box.left) / box.width * grid.cols, 1 + (event.clientY - box.top) / box.height * grid.rows];
+};
+let finger = null;
+let pending = null;
+canvas.addEventListener('pointerdown', (event) => {
+  if (!live) {
+    reach();
+    return;
+  }
+  sound.start();
+  const [x, y] = cellAt(event);
+  if (event.pointerType === 'mouse') {
+    events.push(['mouse', event.button, x, y, false]);
+    canvas.setPointerCapture(event.pointerId);
+    return;
+  }
+  const panel = status.phase === 'battle' && !status.pilot && y > grid.rows - 5;
+  if (status.phase !== 'battle' || status.screen !== 'run' || status.paused || panel) {
+    events.push(['mouse', 0, x, y, false], ['mouse', 0, x, y, true]);
+    return;
+  }
+  if (finger) return;
+  finger = { id: event.pointerId, x, y };
+  canvas.setPointerCapture(event.pointerId);
+  if (status.pilot) events.push(['auto', true]);
+  events.push(['drag', 0, 0]);
+});
+canvas.addEventListener('pointermove', (event) => {
+  if (!live) return;
+  const [x, y] = cellAt(event);
+  if (event.pointerType === 'mouse') pending = ['mouse', 35, x, y, false];
+  else if (finger?.id === event.pointerId) {
+    const moved = pending?.[0] === 'drag' ? pending : ['drag', 0, 0];
+    pending = ['drag', moved[1] + x - finger.x, moved[2] + y - finger.y];
+    finger.x = x;
+    finger.y = y;
+  }
+});
+function flushPointer() {
+  if (pending) events.push(pending);
+  pending = null;
+}
+for (const name of ['pointerup', 'pointercancel']) {
+  canvas.addEventListener(name, (event) => {
+    if (finger?.id === event.pointerId) finger = null;
+    else if (live && event.pointerType === 'mouse') events.push(['mouse', event.button, ...cellAt(event), true]);
   });
 }
-pad.querySelectorAll('[data-key]').forEach(bindPad);
+canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
-document.querySelectorAll('[data-copy]').forEach((button) => {
-  button.addEventListener('click', async () => {
-    await navigator.clipboard.writeText(button.dataset.copy);
-    button.textContent = 'Copied';
-    setTimeout(() => { button.textContent = 'Copy'; }, 1600);
-  });
+const buttons = [...document.querySelectorAll('.pad button')];
+buttons.forEach((button) => button.addEventListener('pointerdown', (event) => {
+  event.preventDefault();
+  if (!live) reach();
+  else {
+    sound.start();
+    events.push(['down', button.dataset.key], ['up', button.dataset.key]);
+  }
+}));
+function pad() {
+  const fighting = status.phase === 'battle' && status.screen === 'run';
+  const state = {
+    f: [`Dash`, fighting && status.dash >= 1, 'var(--amber)'],
+    q: [`Seeker ${status.seekers}`, fighting && status.seekers > 0 && status.lock >= 1, 'var(--violet)'],
+    e: [status.nova >= 100 ? 'Nova' : `Nova ${Math.floor(status.nova)}%`, fighting && status.nova >= 100, 'var(--ink)'],
+    p: [status.paused ? 'Resume' : 'Pause', fighting, 'transparent'],
+  };
+  for (const button of buttons) {
+    const [text, ready, color] = state[button.dataset.key];
+    if (button.textContent !== text) button.textContent = text;
+    button.classList.toggle('ready', Boolean(ready));
+    button.style.setProperty('--c', color);
+  }
+}
+
+// Switches
+
+$('[data-sent]').addEventListener('click', ({ currentTarget }) => {
+  painter.sent = painter.sent ? 0 : 1;
+  currentTarget.setAttribute('aria-pressed', String(Boolean(painter.sent)));
+  painter.paint(grid);
 });
+const soundButton = $('[data-sound]');
+const showSound = () => {
+  soundButton.setAttribute('aria-pressed', String(sound.on));
+  soundButton.textContent = sound.on ? 'Sound on' : 'Sound off';
+};
+soundButton.addEventListener('click', () => {
+  sound.toggle();
+  showSound();
+});
+showSound();
 
-// The cabinet boots into its attract run unless the visitor asked for less motion or less data.
-if (!reduced && !saveData) launch('attract').catch((error) => halt(error.message));
+function download(text) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  link.download = `starfield-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.flight`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+}
+async function copy(button, text) {
+  const before = button.textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = 'Copied';
+  } catch {
+    button.textContent = 'Select it by hand';
+  }
+  setTimeout(() => { button.textContent = before; }, 1600);
+}
+$('[data-copy-run]').addEventListener('click', ({ currentTarget }) => copy(currentTarget, status.share));
+document.querySelectorAll('[data-copy]').forEach((button) => button.addEventListener('click', () => copy(button, button.previousElementSibling.textContent)));
+
+new IntersectionObserver(([entry]) => {
+  const now = entry.intersectionRatio > 0.3;
+  if (visible && !now && live && !status.pilot) {
+    // Scrolling away pauses the fight. The last tick has to be sent by hand because the clock stops too.
+    worker.postMessage({ type: 'frame', events: JSON.stringify([['pause']]), dt: 0, cols: grid.cols, rows: grid.rows, budget: 0 });
+    busy = true;
+  }
+  visible = now;
+  if (!now) sound.hum(0);
+}, { threshold: [0, 0.3, 0.6] }).observe(stage);
+
+fit();
+load().catch((problem) => {
+  console.error(problem);
+  boot();
+});
+if (!calm && !navigator.connection?.saveData) setTimeout(boot, 1200);
+if (calm) say('Tap or press any key to play.', 0);
+document.fonts.ready.then(() => painter.paint(grid));
+sections({ Grid, Painter, readRun, main: () => grid, calm });
+requestAnimationFrame(tick);
