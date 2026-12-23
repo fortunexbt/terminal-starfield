@@ -1,123 +1,234 @@
-"""Shared encounter, route, and refit catalog for Odyssey."""
+"""Who is out there, what you can fly and what you can bolt onto it. Numbers only, no behaviour."""
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
-from typing import Tuple
+from dataclasses import dataclass, field
+from typing import Dict, Tuple
 
-RGB = Tuple[int, int, int]
+SENSORS, SHIELDS, ENGINES, GUNS = range(4)
+SYSTEM_NAMES = ("Sensors", "Shields", "Engines", "Guns")
+SYSTEM_SHORT = ("Sens", "Shld", "Eng", "Guns")
+SYSTEM_LINES = ("Hγ 434 nm", "O III 501 nm", "Na 589 nm", "Hα 656 nm")
+MAX_PIPS = 4
 
-
-@dataclass(frozen=True)
-class RouteSpec:
-    id: str
-    name: str
-    subtitle: str
-    description: str
-    risk: str
-    reward: str
-    heat_scale: float = 1.0
-    plasma_scale: float = 1.0
-    salvage_scale: float = 1.0
-    enemy_hp_scale: float = 1.0
-    repair_bonus: float = 0.0
-    palette: RGB = (70, 180, 235)
-    world: str = "planet"
-
-
-ROUTES = {
-    "frontier": RouteSpec(
-        "frontier", "PALE MERIDIAN", "THE LAST MAPPED SKY",
-        "The old beacon still answers. Something beyond it answers back.",
-        "Unknown contacts", "Standard salvage", palette=(72, 178, 230), world="planet",
-    ),
-    "forge": RouteSpec(
-        "forge", "EMBER FORGE", "THROUGH THE FURNACE",
-        "A broken foundry circles a star that refuses to die.",
-        "+25% weapon heat", "+60% score and salvage",
-        heat_scale=1.25, salvage_scale=1.6, palette=(245, 136, 61), world="sun",
-    ),
-    "veil": RouteSpec(
-        "veil", "ION VEIL", "LIGHTNING UNDER ICE",
-        "The frozen giant hides an ocean of charged dust.",
-        "+25% hostile plasma speed", "-30% weapon heat",
-        heat_scale=.7, plasma_scale=1.25, palette=(100, 209, 220), world="rings",
-    ),
-    "graveyard": RouteSpec(
-        "graveyard", "TITAN GRAVEYARD", "WHERE FLEETS GO QUIET",
-        "Repair drones still tend the bones of an ancient fleet.",
-        "+25% enemy hull", "+12 repair after each wave",
-        enemy_hp_scale=1.25, repair_bonus=12, palette=(170, 135, 236), world="ruins",
-    ),
-}
-ROUTE_CHOICES = ("forge", "veil", "graveyard")
+# What each system does at 0..5 pips. The fifth column is only reached with an overdriven bus.
+FIRE_RATE = (0.42, 0.74, 1.0, 1.24, 1.46, 1.66)
+COOLING = (0.45, 0.76, 1.0, 1.28, 1.60, 1.90)
+SHIELD_REGEN = (0.0, 2.6, 5.4, 9.0, 13.0, 16.5)
+SHIELD_CAP = (0.35, 0.72, 1.0, 1.2, 1.4, 1.55)
+SHIP_SPEED = (4.6, 6.8, 8.4, 9.8, 11.2, 12.4)
+DASH_TIME = (0.0, 3.0, 2.1, 1.5, 1.1, 0.9)          # seconds to recharge; 0 means no dash
+WARNING = (0.45, 0.75, 1.05, 1.4, 1.8, 2.1)         # seconds of landing marks before impact
+LOCK_TIME = (0.0, 1.5, 0.95, 0.6, 0.4, 0.3)         # 0 means seekers cannot lock
+CRITICAL = (1.0, 1.0, 1.15, 1.32, 1.5, 1.62)        # damage when the shot is dead centre
 
 
 @dataclass(frozen=True)
-class BossSpec:
+class Hull:
     id: str
     name: str
-    subtitle: str
-    shape: str
-    attacks: Tuple[str, str, str]
+    line: str
+    hull: float
+    shield: float
+    damage: float
+    interval: float
+    heat: float
+    seekers: int
+    nova: float
+    pips: Tuple[int, int, int, int]
+    trait: str
 
 
-BOSS_PROFILES = {
-    "null_engine": BossSpec("null_engine", "THE NULL ENGINE", "A MACHINE BUILT TO ERASE STARS", "engine", ("LANCE", "FAN", "CROSSFIRE")),
-    "archon_prime": BossSpec("archon_prime", "ARCHON PRIME", "THE CITADEL HAS LEFT ITS ORBIT", "citadel", ("HAMMER", "GATES", "CRUCIBLE")),
-    "void_seraph": BossSpec("void_seraph", "VOID SERAPH", "THE SIGNAL WAS NEVER A DISTRESS CALL", "seraph", ("HALO", "SPIRAL", "CROWN")),
+HULLS: Dict[str, Hull] = {h.id: h for h in (
+    Hull("vanguard", "Vanguard", "Patrol cutter. Good at everything, best at nothing.",
+         100, 50, 1.0, 0.165, 8.5, 3, 7, (2, 2, 2, 2), "Rerouting power is instant"),
+    Hull("wraith", "Wraith", "Courier with the plating stripped out.",
+         70, 36, 1.35, 0.150, 10.0, 2, 6, (1, 1, 3, 3), "Dashing fires a free volley"),
+    Hull("aegis", "Aegis", "Salvage tug. Slow to turn and hard to kill.",
+         130, 72, 1.15, 0.215, 9.5, 4, 11, (2, 3, 1, 2), "Nova also restores 20 shield"),
+)}
+
+
+@dataclass(frozen=True)
+class Kind:
+    id: str
+    name: str
+    faction: str
+    hp: float
+    radius: float
+    score: int
+    cost: int               # what it takes out of an encounter's budget
+    speed: float
+    tactic: str = ""
+
+
+@dataclass(frozen=True)
+class Faction:
+    id: str
+    name: str
+    line: str
+    tactic: str
+    answer: str
+
+
+FACTIONS: Dict[str, Faction] = {f.id: f for f in (
+    Faction("wreckers", "Wreckers", "Salvage crews who stopped waiting for things to break.",
+            "They dive, fire at where you are and break off when you aim at them. Hookships steal salvage and run.",
+            "Power to guns. Kill them on the way in and shoot the thief first."),
+    Faction("line", "The Line", "A navy that kept its orders after it lost its country.",
+            "They hold formation and fire one volley together. A Warden shields every ship in the formation but itself.",
+            "Power to sensors. Read the gap in the volley, then break the Warden."),
+    Faction("choir", "The Choir", "Machines that learned to fly by copying whoever they met.",
+            "They fire at where you will be. Leeches knock out power. Kill one Mote and the charge jumps to the next.",
+            "Power to engines. Change direction late and let the swarm chain."),
+)}
+
+KINDS: Dict[str, Kind] = {k.id: k for k in (
+    Kind("jackal", "Jackal", "wreckers", 3.0, 1.15, 100, 2, 17.0, "Dives, fires three, breaks off"),
+    Kind("hookship", "Hookship", "wreckers", 4.5, 1.2, 160, 3, 13.0, "Steals drifting salvage"),
+    Kind("bruiser", "Bruiser", "wreckers", 15.0, 1.9, 320, 6, 7.0, "Shotgun volleys at short range"),
+    Kind("lineman", "Lineman", "line", 4.5, 1.2, 130, 3, 11.0, "Fires with the formation"),
+    Kind("warden", "Warden", "line", 11.0, 1.7, 340, 5, 8.0, "Shields the others"),
+    Kind("lancer", "Lancer", "line", 7.5, 1.35, 260, 5, 6.0, "Charges one fast beam"),
+    Kind("mote", "Mote", "choir", 2.0, 0.95, 80, 1, 14.0, "Leads your movement"),
+    Kind("leech", "Leech", "choir", 7.0, 1.35, 240, 4, 9.0, "Shorts out a power pip"),
+    Kind("mirror", "Mirror", "choir", 10.0, 1.4, 380, 6, 0.0, "Flies your course reversed"),
+    Kind("rock", "Asteroid", "none", 5.0, 1.5, 40, 1, 15.0, "Does not care about you"),
+    Kind("crate", "Cargo crate", "none", 3.0, 1.2, 60, 1, 9.0, "Holds salvage"),
+    # Boss parts
+    Kind("magpie", "The Magpie", "wreckers", 150.0, 4.4, 2500, 0, 0.0),
+    Kind("succession", "Line of Succession", "line", 120.0, 4.8, 2500, 0, 0.0),
+    Kind("node", "Shield node", "line", 26.0, 1.5, 300, 0, 0.0),
+    Kind("conductor", "The Conductor", "choir", 165.0, 4.0, 2500, 0, 0.0),
+)}
+
+BOSSES = {"wreckers": "magpie", "line": "succession", "choir": "conductor"}
+BOSS_LINES = {
+    "magpie": ("A hauler wearing nine other ships.", ("Throws its cargo at you", "Launches fighters from the hold", "Burns its engines and rams")),
+    "succession": ("Its captain died years ago. The next in line took over, and the next.", ("Two nodes keep the core sealed", "Sweeps the sky with fire", "Broadsides, top deck then bottom")),
+    "conductor": ("The first voice. The others sing along.", ("Rings with one gap", "Spirals that drain your power", "Keeps time, and speeds up")),
 }
 
 
-def boss_for_sector(sector: int) -> BossSpec:
-    return tuple(BOSS_PROFILES.values())[(max(1, sector) - 1) % len(BOSS_PROFILES)]
+@dataclass(frozen=True)
+class Module:
+    id: str
+    name: str
+    text: str
+    cap: int = 1
+    rare: bool = False
+    locked: int = 0         # marks needed to add it to the pool; 0 means available from the start
 
 
-def attack_offsets(boss_id: str, phase: int, angle: float = 0.0) -> Tuple[Tuple[float, float], ...]:
-    """Exact impact-plane offsets, shared by emitted shots and their warning."""
-    phase = max(1, min(3, phase))
-    if boss_id == "null_engine":
-        if phase == 1:
-            return ((0.0, 0.0),)
-        if phase == 2:
-            return tuple((lane * .018, 0.0) for lane in range(-2, 3))
-        return ((0.0, 0.0), (-.035, 0.0), (.035, 0.0), (0.0, -.028), (0.0, .028))
-    if boss_id == "archon_prime":
-        if phase == 1:
-            return ((0.0, -.032), (0.0, 0.0), (0.0, .032))
-        if phase == 2:
-            return tuple((side * .04, row * .025) for side in (-1, 1) for row in range(-2, 3))
-        return tuple((lane * .025, row * .025) for lane, row in ((0, 0), (-2, 0), (-1, 0), (1, 0), (2, 0), (0, -2), (0, -1), (0, 1), (0, 2)))
-    if boss_id == "void_seraph":
-        # A two-position opening rotates with the latched angle. The center shot
-        # stops the ring from becoming an invitation to stand still forever.
-        count = (8, 10, 12)[phase - 1]
-        radius = (.06, .075, .09)[phase - 1]
-        ring = tuple((math.cos(angle + i * math.tau / count) * radius,
-                      math.sin(angle + i * math.tau / count) * radius * .8)
-                     for i in range(count) if i not in (0, 1))
-        return ((0.0, 0.0),) + ring
-    raise ValueError("unknown boss: {}".format(boss_id))
+MODULES: Dict[str, Module] = {m.id: m for m in (
+    Module("prism", "Split prism", "Guns fire one more bolt. Each bolt loses 22% damage.", 2),
+    Module("lens", "Long pulse", "+30% gun damage, +12% heat.", 3),
+    Module("phase", "Phase rounds", "Bolts pass through one more target.", 2),
+    Module("plumbing", "Cold plumbing", "Guns cool 30% faster.", 2),
+    Module("burnin", "Burn-in", "+45% gun damage while heat is over half."),
+    Module("vent", "Emergency vent", "Overheating clears every hostile shot near you."),
+    Module("field", "Thick field", "+18 maximum shield.", 3),
+    Module("recoil", "Recoil plate", "When your shield breaks it throws a free nova."),
+    Module("siphon", "Siphon", "Each kill restores 4 shield.", 2),
+    Module("afterburn", "Afterburn", "Dashing dumps 45 heat."),
+    Module("slipstream", "Slipstream", "Grazes recharge the dash and add 60% more nova charge."),
+    Module("rack", "Twin rack", "Each launch sends a second seeker for free."),
+    Module("forge", "Seeker forge", "+2 seekers at the start of every fight.", 2),
+    Module("paint", "Target paint", "Seeker hits make the target take 60% more damage for 4 s."),
+    Module("bank", "Capacitor bank", "Nova charges 40% faster.", 2),
+    Module("control", "Damage control", "Shorted pips come back twice as fast. Repairs 6 hull after a fight."),
+    Module("cell", "Spare cell", "+1 pip of reactor power.", 2, rare=True),
+    Module("rig", "Scavenger rig", "+35% salvage.", 2),
+    # Bought in the hangar
+    Module("overdrive", "Overdriven bus", "A system at 4 pips runs as if it had 5.", locked=60),
+    Module("echo", "Echo chamber", "Nova fires again 0.6 s later at half strength.", locked=60),
+    Module("ram", "Ram scoop", "Dashing through a ship deals 8 damage and costs nothing.", locked=90),
+    Module("static", "Static hull", "Every graze arcs 1.5 damage to the nearest enemy.", locked=90),
+    Module("arsonist", "Arsonist", "Kills made while overheated or over 80 heat explode.", locked=120),
+    Module("ghost", "Second wind", "Once per run, survive a killing hit with 25 hull.", rare=True, locked=150),
+)}
 
-
-EXTRA_UPGRADES = {
-    "leech": ("SIPHON ARRAY", "kills restore 2 shield per rank", 3),
-    "graze": ("EVENT HORIZON", "grazes recharge 8 energy per rank", 2),
-    "cascade": ("ARC RELAY", "seeker kills arc 2 damage per rank", 2),
-    "echo": ("NOVA ECHO", "nova fabricates 1 seeker per use", 1),
+# Hangar upgrades that are not modules: a different way to start.
+DOCTRINES: Dict[str, Tuple[str, str, int]] = {
+    "standard": ("Standard fit", "No changes.", 0),
+    "scout": ("Scout fit", "Start with Slipstream. 15 less hull.", 80),
+    "gunnery": ("Gunnery fit", "Start with Long pulse and Split prism. No seekers.", 100),
+    "engineer": ("Engineer fit", "Start with a ninth pip and Damage control. 20% less gun damage.", 140),
 }
 
-REFIT_SERVICES = {
-    "repair": ("FIELD REPAIR", 12, "restore 30 shield"),
-    "missiles": ("SEEKER CRATE", 10, "supply 3 seekers"),
-    "reroll": ("REROUTE DRAFT", 8, "new upgrades; price doubles; twice per wave"),
-}
-
-SECTOR_NAMES = ("THE OUTER REACH", "THE SHATTERED ORBIT", "THE LAST TRANSMISSION")
-SECTOR_BRIEFS = (
-    "NAV // The beacon is ahead. Bring the signal home.",
-    "COMMS // These ships were waiting for us. Choose another way through.",
-    "COMMS // The signal has your voice. End it at the source.",
+DEPTHS = (
+    ("Charted", "The game as designed."),
+    ("Uncharted", "Enemies have 15% more hull."),
+    ("Dark", "Also: landing marks show 20% later."),
+    ("Hostile", "Also: every fight has one more wave."),
+    ("Starved", "Also: stations charge 40% more."),
+    ("Drowned", "Also: you start with 7 pips."),
 )
-WAVE_LABELS = ("SCOUT WING", "HUNTER PACK", "HEAVY CONTACT", "STRIKE FLEET", "FLAGSHIP")
+
+
+@dataclass(frozen=True)
+class Choice:
+    label: str
+    text: str
+    need: str = ""                          # "salvage:20", "seekers:1", "modules:1" or ""
+
+
+@dataclass(frozen=True)
+class Event:
+    id: str
+    name: str
+    text: str
+    choices: Tuple[Choice, ...] = field(default_factory=tuple)
+
+
+# Outcomes live in campaign.py under the same ids. Odds shown here are the odds used there.
+EVENTS: Dict[str, Event] = {e.id: e for e in (
+    Event("beacon", "Distress beacon", "A freighter is broadcasting on an old frequency. The hull is whole and the lights are on.", (
+        Choice("Answer it", "60%: the crew gives you a module. 40%: it is bait and Wreckers attack."),
+        Choice("Send a seeker past it", "Costs a seeker. You learn which it is, and bait gets ambushed for 30 salvage.", "seekers:1"),
+        Choice("Log it and leave", "Nothing happens."))),
+    Event("reactor", "Derelict reactor", "A dead survey ship, still warm. Its reactor core would fit yours, badly.", (
+        Choice("Pull the core", "+1 pip of power. Lose 22 hull getting it out."),
+        Choice("Strip the hull", "+28 salvage."),
+        Choice("Leave it", "Nothing happens."))),
+    Event("checkpoint", "The Line's checkpoint", "Four ships hold a border that no longer exists. They want papers or a fee.", (
+        Choice("Pay the fee", "They wave you through and refill your seekers.", "salvage:18"),
+        Choice("Run it", "Fight the picket. Winning pays a module."),
+        Choice("Go around", "Lose 10 hull in the debris."))),
+    Event("song", "Open channel", "The Choir is singing on every band. If you listen, it will know your ship.", (
+        Choice("Listen", "Learn a module. Lose 10 maximum shield for the run."),
+        Choice("Sing back", "50%: nova starts full in every fight this sector. 50%: lose 15 hull."),
+        Choice("Close the channel", "Nothing happens."))),
+    Event("wager", "A Wrecker's wager", "One pilot, no guns out. She will flip a coin for salvage if you will.", (
+        Choice("Bet 15", "50%: win 40. 50%: lose 15.", "salvage:15"),
+        Choice("Bet your seekers", "50%: win a module. 50%: lose every seeker."),
+        Choice("Decline", "She salutes and leaves you 5 salvage."))),
+    Event("graveyard", "Quiet battlefield", "Thousands of hulls, all facing the same way. Every one has something worth taking. Some are mined.", (
+        Choice("Dig", "+16 salvage. 25% chance of a mine: lose 14 hull. The risk goes up each time."),
+        Choice("Move on", "Keep what you have."))),
+    Event("surgeon", "Refit yard", "A yard that works fast and asks nothing. They want one of your modules as payment.", (
+        Choice("Trade one", "Lose a random module, then choose two new ones.", "modules:1"),
+        Choice("Hull work", "Repair 35 hull.", "salvage:12"),
+        Choice("Leave", "Nothing happens."))),
+    Event("flare", "Flare star", "The star is about to throw off its skin. You can hide behind the moon or fly through it.", (
+        Choice("Fly through", "Next fight starts with nova full and no shield."),
+        Choice("Take shelter", "Repair 10 hull while you wait."))),
+    Event("deserter", "The deserter", "A Line officer wants passage. In return, the formation orders for the next picket.", (
+        Choice("Take him aboard", "The next fight has one wave fewer."),
+        Choice("Sell him back", "+22 salvage. Bosses gain 8% hull this run."),
+        Choice("Refuse", "Nothing happens."))),
+    Event("ice", "Comet ice", "Clean water ice, a kilometre of it. It will quench anything.", (
+        Choice("Pack the coolant loops", "Guns cool 12% faster for the run."),
+        Choice("Sell it", "+16 salvage."))),
+    Event("echoes", "Your own transponder", "A wreck is broadcasting your registration. It has been here for ninety years.", (
+        Choice("Board it", "Find a rare module. Lose 12 maximum hull."),
+        Choice("Read the log", "It lists every ship on this chart. The sector's nodes are revealed."),
+        Choice("Do not look", "Repair 8 hull. You feel better."))),
+)}
+
+SECTOR_NAMES = ("Pale Meridian", "Ember Reach", "Ion Veil", "Titan's Rest", "The Long Shelf", "Halcyon Drift",
+                "Saltglass", "Cinder Row", "The Quiet Arm")
+NODE_NAMES = {
+    "fight": "Hostile contact", "elite": "Heavy contact", "event": "Unknown signal",
+    "station": "Station", "field": "Debris field", "boss": "Flagship",
+}
