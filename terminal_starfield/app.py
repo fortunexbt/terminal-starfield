@@ -57,7 +57,7 @@ class Drag:
 
 InputEvent = Union[str, MouseEvent, Release, Drag]
 AXES = {"w": (0, -1), "s": (0, 1), "a": (-1, 0), "d": (1, 0), "UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}
-MENU = (("Fly", "Three sectors, three factions, three flagships. About eight minutes in the cockpit."),
+MENU = (("Fly", "Three sectors, three factions, three flagships. About seven minutes in the cockpit."),
         ("Daily run", ""),
         ("Endless", "Sectors keep coming and keep getting worse."),
         ("Hangar", "Spend marks on modules, fits and depth."),
