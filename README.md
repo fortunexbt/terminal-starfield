@@ -37,7 +37,7 @@ At any line speed you set, no frame here exceeds its byte budget. The encoder in
 
 Over ssh the game asks your terminal for its cursor position after every frame (`CSI 6n`). The answer comes back when the frame has been drawn, so the game measures the real speed of the line and sets its own budget. Press `L` to watch it. `--link 16` caps it at 16 KB/s.
 
-The tests check the budget on frames from a real fight at four sizes, and check that an independent terminal in [`tools/vt.py`](tools/vt.py) ends up showing what the encoder thinks it shows.
+The tests check the budget on frames from a real fight at four budgets, and check that an independent terminal in [`tools/vt.py`](tools/vt.py) ends up showing what the encoder thinks it shows.
 
 Two limits. On a very slow line a picture that stops moving stays slightly rough instead of sharpening all the way. And I have not yet measured the finished encoder against half-block or Braille drawing. `tools/codec_bench.py` is written to do that.
 

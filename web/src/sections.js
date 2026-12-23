@@ -126,14 +126,14 @@ function odds() {
   const groups = Object.entries(balance.show).map(([label, key]) => [label, balance.groups[key]]);
   const colors = ['#ff943f', '#9c6dfa', '#40dbba'];
   const stops = groups[0][1].reached.length;
-  const x = (stop) => 34 + stop / (stops - 1) * (width - 158);
+  const x = (stop) => 44 + stop / (stops - 1) * (width - 186);
   const y = (part) => height - 44 - part * (height - 74);
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', `Share of runs still flying at each stop. ${groups.map(([label, group]) => `${label}: ${Math.round(group.win_rate * 100)} percent finish.`).join(' ')}`);
   for (const part of [0, 0.5, 1]) {
-    draw(svg, 'line', { x1: 34, x2: x(stops - 1), y1: y(part), y2: y(part), stroke: '#342d38' });
+    draw(svg, 'line', { x1: 44, x2: x(stops - 1), y1: y(part), y2: y(part), stroke: '#342d38' });
     draw(svg, 'text', { x: 0, y: y(part) + 4 }, `${part * 100}%`);
   }
   for (const [stop, name] of [[4, 'flagship 1'], [9, 'flagship 2'], [14, 'flagship 3']]) draw(svg, 'text', { x: x(stop), y: height - 20, 'text-anchor': 'middle' }, name);
