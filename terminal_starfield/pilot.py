@@ -23,12 +23,13 @@ class Skill:
     think: int              # ticks between decisions
     wobble: float           # aiming error in world units
     routes: bool            # moves power during the fight
+    eyes: int               # landing marks it can keep track of at once
 
 
 SKILLS = {
-    "novice": Skill("novice", 0.34, 12, 0.75, False),
-    "regular": Skill("regular", 0.20, 7, 0.38, True),
-    "expert": Skill("expert", 0.08, 4, 0.12, True),
+    "novice": Skill("novice", 0.42, 14, 0.80, False, 2),
+    "regular": Skill("regular", 0.27, 9, 0.42, True, 4),
+    "expert": Skill("expert", 0.14, 5, 0.15, True, 9),
 }
 
 # Module preference. Lower is better; anything missing sits in the middle.
@@ -104,11 +105,13 @@ class Pilot:
         noticed = []
         now = battle.time
         for shot in battle.marks():
-            first = self.seen.setdefault(id(shot), now)
+            first = self.seen.setdefault(shot.ident, now)
             if now - first >= self.skill.react:
                 noticed.append((shot.tx, shot.ty, shot.left, shot.radius, shot.damage))
         if len(self.seen) > 400:
             self.seen.clear()
+        noticed.sort(key=lambda mark: mark[2])
+        del noticed[self.skill.eyes:]
         for foe in battle.foes:
             if foe.kind in ("rock", "crate") and foe.vz < 0 and foe.z / -foe.vz < 1.6:
                 noticed.append((foe.x, foe.y, foe.z / -foe.vz, foe.spec.radius + 0.5, 16.0))

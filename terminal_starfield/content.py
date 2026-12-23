@@ -14,12 +14,16 @@ MAX_PIPS = 4
 # What each system does at 0..5 pips. The fifth column is only reached with an overdriven bus.
 FIRE_RATE = (0.42, 0.74, 1.0, 1.24, 1.46, 1.66)
 COOLING = (0.45, 0.76, 1.0, 1.28, 1.60, 1.90)
-SHIELD_REGEN = (0.0, 2.6, 5.4, 9.0, 13.0, 16.5)
+SHIELD_REGEN = (0.0, 2.0, 4.2, 8.0, 12.5, 16.0)
 SHIELD_CAP = (0.35, 0.72, 1.0, 1.2, 1.4, 1.55)
 SHIP_SPEED = (4.6, 6.8, 8.4, 9.8, 11.2, 12.4)
 DASH_TIME = (0.0, 3.0, 2.1, 1.5, 1.1, 0.9)          # seconds to recharge; 0 means no dash
-WARNING = (0.45, 0.75, 1.05, 1.4, 1.8, 2.1)         # seconds of landing marks before impact
+WARNING = (0.35, 0.60, 0.85, 1.15, 1.5, 1.8)         # seconds of landing marks before impact
 LOCK_TIME = (0.0, 1.5, 0.95, 0.6, 0.4, 0.3)         # 0 means seekers cannot lock
+REGEN_DELAY = 2.6                                   # seconds without a hit before the shield recovers
+# How each sector scales hostile hull and hostile damage.
+TOUGHNESS = (1.4, 1.95, 2.6, 3.2, 3.8, 4.4)
+HARM = (2.0, 2.4, 2.9, 3.3, 3.7, 4.1)
 CRITICAL = (1.0, 1.0, 1.15, 1.32, 1.5, 1.62)        # damage when the shot is dead centre
 
 
@@ -96,10 +100,10 @@ KINDS: Dict[str, Kind] = {k.id: k for k in (
     Kind("rock", "Asteroid", "none", 5.0, 1.5, 40, 1, 15.0, "Does not care about you"),
     Kind("crate", "Cargo crate", "none", 3.0, 1.2, 60, 1, 9.0, "Holds salvage"),
     # Boss parts
-    Kind("magpie", "The Magpie", "wreckers", 150.0, 4.4, 2500, 0, 0.0),
-    Kind("succession", "Line of Succession", "line", 120.0, 4.8, 2500, 0, 0.0),
-    Kind("node", "Shield node", "line", 26.0, 1.5, 300, 0, 0.0),
-    Kind("conductor", "The Conductor", "choir", 165.0, 4.0, 2500, 0, 0.0),
+    Kind("magpie", "The Magpie", "wreckers", 260.0, 4.4, 2500, 0, 0.0),
+    Kind("succession", "Line of Succession", "line", 190.0, 4.8, 2500, 0, 0.0),
+    Kind("node", "Shield node", "line", 40.0, 1.5, 300, 0, 0.0),
+    Kind("conductor", "The Conductor", "choir", 270.0, 4.0, 2500, 0, 0.0),
 )}
 
 BOSSES = {"wreckers": "magpie", "line": "succession", "choir": "conductor"}

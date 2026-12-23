@@ -277,7 +277,7 @@ class Run:
             return [[("rock", 7 + 2 * index), ("crate", 2)], [("rock", 9 + 2 * index), ("crate", 3)], [("rock", 11 + 3 * index), ("crate", 3)]]
         table = WAVES[node.faction]
         start = index * 2 + (1 if node.column >= 2 else 0) + (1 if node.kind == "elite" else 0)
-        count = 2 if ambush else 3
+        count = 3 if ambush else 4
         return [list(table[min(len(table) - 1, start + step + (1 if rng.chance(0.35) else 0))]) for step in range(count)]
 
     def step(self) -> None:

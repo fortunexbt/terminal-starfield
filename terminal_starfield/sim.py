@@ -12,15 +12,15 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .content import (
-    COOLING, CRITICAL, DASH_TIME, ENGINES, FIRE_RATE, GUNS, HULLS, KINDS, LOCK_TIME, MAX_PIPS, SENSORS,
-    SHIELD_CAP, SHIELD_REGEN, SHIELDS, SHIP_SPEED, WARNING,
+    COOLING, CRITICAL, DASH_TIME, ENGINES, FIRE_RATE, GUNS, HARM, HULLS, KINDS, LOCK_TIME, MAX_PIPS, REGEN_DELAY, SENSORS,
+    SHIELD_CAP, SHIELD_REGEN, SHIELDS, SHIP_SPEED, TOUGHNESS, WARNING,
 )
 from .dmath import TAU, Rng, clamp, cos, length, sin
 
 STEP = 1.0 / 60.0
 FIELD_X, FIELD_Y = 7.0, 4.2
-SHIP_RADIUS = 0.72
-GRAZE_RADIUS = 1.75
+SHIP_RADIUS = 0.9
+GRAZE_RADIUS = 1.8
 SHOT_SPEED = 130.0
 AXIS_MAX = 8                 # held steering is quantised to eighths
 POINT_SCALE = 32             # pointer targets are quantised to 1/32 of a unit
@@ -114,10 +114,11 @@ class Squad:
 class Shot:
     """A hostile shot. It lands on (tx, ty) when `left` reaches zero."""
 
-    __slots__ = ("kind", "x", "y", "z", "tx", "ty", "left", "total", "sx", "sy", "sz", "damage", "radius", "hp")
+    __slots__ = ("kind", "x", "y", "z", "tx", "ty", "left", "total", "sx", "sy", "sz", "damage", "radius", "hp", "ident")
 
-    def __init__(self, kind: str, x: float, y: float, z: float, tx: float, ty: float, time: float, damage: float, radius: float) -> None:
-        self.kind = kind
+    def __init__(self, kind: str, x: float, y: float, z: float, tx: float, ty: float, time: float, damage: float, radius: float,
+                 ident: int) -> None:
+        self.kind, self.ident = kind, ident
         self.x = self.sx = x
         self.y = self.sy = y
         self.z = self.sz = z
@@ -160,10 +161,11 @@ class Battle:
                  salvage_scale: float = 1.0, boss_scale: float = 1.0, field: bool = False) -> None:
         self.ship, self.waves, self.rng = ship, list(waves), Rng(seed)
         self.sector, self.depth, self.salvage_scale = sector, depth, salvage_scale
-        toughness = (1.0, 1.32, 1.7, 2.05, 2.4, 2.8)[min(sector, 5)] + max(0, sector - 5) * 0.5
+        toughness = TOUGHNESS[min(sector, 5)] + max(0, sector - 5) * 0.5
         self.toughness = toughness * (1.15 if depth >= 1 else 1.0)
         self.boss_scale = boss_scale
-        self.tempo = 1.0 + 0.11 * min(sector, 5)
+        self.tempo = 1.3 + 0.16 * min(sector, 5)
+        self.harm = HARM[min(sector, 5)] + max(0, sector - 5) * 0.4
         self.warning_scale = 0.8 if depth >= 2 else 1.0
         self.field = field
         self.foes: List[Foe] = []
@@ -481,7 +483,8 @@ class Battle:
     def _shoot(self, foe: Foe, tx: float, ty: float, speed: float, damage: float, kind: str = "bolt", radius: float = SHIP_RADIUS,
                delay: float = 0.0) -> None:
         time = max(0.42, foe.z / speed) + delay
-        self.shots.append(Shot(kind, foe.x, foe.y, foe.z, clamp(tx, -8.6, 8.6), clamp(ty, -5.4, 5.4), time, damage, radius))
+        self._idents += 1
+        self.shots.append(Shot(kind, foe.x, foe.y, foe.z, clamp(tx, -8.6, 8.6), clamp(ty, -5.4, 5.4), time, damage, radius, self._idents))
         self.events.append(("shot", kind, foe.x, foe.y, foe.z))
 
     def _lead(self, foe: Foe, speed: float) -> Tuple[float, float]:
@@ -517,11 +520,11 @@ class Battle:
     def _volley(self, squad: Squad) -> None:
         """Every Lineman fires at once: a wall across the ship's position with one gap in it."""
         shooters = [foe for foe in self.foes if foe.squad is squad and foe.kind == "lineman" and foe.z < 70]
-        squad.fire = 2.7
+        squad.fire = 2.5
         if not shooters:
             return
         squad.volley += 1
-        ship, count = self.ship, len(shooters) + 1
+        ship, count = self.ship, min(6, len(shooters) + 2)
         upright = squad.volley % 3 == 0
         gap = self.rng.below(count)
         spacing = 1.75 if upright else 2.1
@@ -531,7 +534,7 @@ class Battle:
             shooter = shooters[index % len(shooters)]
             along = (index - (count - 1) / 2.0) * spacing
             tx, ty = (ship.x, ship.y + along) if upright else (ship.x + along, ship.y)
-            self._shoot(shooter, tx, ty, 36.0, 9.0, "slug")
+            self._shoot(shooter, tx, ty, 42.0, 9.0, "slug")
 
     def _move_shots(self, dt: float) -> None:
         ship = self.ship
@@ -589,7 +592,8 @@ class Battle:
 
     def damage(self, amount: float, kind: str) -> None:
         ship = self.ship
-        ship.regen_delay = 2.4
+        amount *= self.harm
+        ship.regen_delay = REGEN_DELAY
         ship.safe_time = max(ship.safe_time, 0.22)
         self.damage_taken += amount
         soaked = min(ship.shield, amount)
@@ -664,7 +668,7 @@ class Battle:
                 vx = (target.x + target.vx * flight - ship.x) / flight
                 vy = (target.y + target.vy * flight - ship.y) / flight
             self.bolts.append(Bolt(ship.x + shift, ship.y, vx, vy, damage, ship.has("phase"), critical))
-        self.fired += 1
+        self.fired += lanes
         ship.fire_clock = spec.interval / FIRE_RATE[ship.level(GUNS)]
         if not free:
             ship.heat += spec.heat * (1.0 + 0.12 * ship.has("lens"))
@@ -693,7 +697,7 @@ class Battle:
                     dx, dy = bolt.x - foe.x, bolt.y - foe.y
                     if dx * dx + dy * dy < reach * reach:
                         bolt.struck.append(foe.ident)
-                        self.hits += 1
+                        self.hits += len(bolt.struck) == 1
                         damage = bolt.damage * (CRITICAL[self.ship.level(SENSORS)] if bolt.critical else 1.0)
                         self._hurt(foe, damage, bolt.x, bolt.y, bolt.critical)
                         if len(bolt.struck) > bolt.pierce:
@@ -885,15 +889,17 @@ def _jackal(battle: Battle, foe: Foe, dt: float) -> None:
         side = 1.0 if foe.seed > 0.5 else -1.0
         _approach(foe, side * (3.0 + foe.seed * 4), -2.5 + 4.0 * ((foe.seed * 7) % 1), 58.0, 34.0, dt)
         if foe.clock > 1.5 + foe.seed * 1.8:
-            foe.state, foe.clock, foe.burst, foe.fire = "dive", 0.0, 3, 0.55
+            foe.state, foe.clock, foe.burst, foe.fire = "dive", 0.0, 4, 0.45
     elif foe.state == "dive":
         weave = sin(foe.phase * 3.1) * 1.5
         _approach(foe, ship.x + weave, ship.y + cos(foe.phase * 2.3) * 0.9, 12.0, foe.spec.speed * battle.tempo, dt)
         foe.fire -= dt
         if foe.burst and foe.fire <= 0 and foe.z < 54:
             foe.burst -= 1
-            foe.fire = 0.17
-            battle._shoot(foe, ship.x, ship.y, 40.0, 7.0)
+            foe.fire = 0.16
+            # Every other round goes where you are heading, so running straight is no answer.
+            tx, ty = battle._lead(foe, 46.0) if foe.burst % 2 else (ship.x, ship.y)
+            battle._shoot(foe, tx, ty, 46.0, 7.0)
         # They bolt when they notice they are in the sight, or when they get too close.
         if foe.aimed > 0.62 or foe.z < 15.0:
             foe.state, foe.clock = "break", 0.0
@@ -902,7 +908,7 @@ def _jackal(battle: Battle, foe: Foe, dt: float) -> None:
     else:
         _approach(foe, clamp(foe.tx, -9, 9), foe.ty, 60.0, 27.0, dt, 0.09)
         if foe.clock > 1.7:
-            foe.state, foe.clock, foe.burst, foe.fire = "dive", 0.0, 3, 0.4
+            foe.state, foe.clock, foe.burst, foe.fire = "dive", 0.0, 4, 0.3
 
 
 def _hookship(battle: Battle, foe: Foe, dt: float) -> None:
@@ -928,8 +934,9 @@ def _hookship(battle: Battle, foe: Foe, dt: float) -> None:
     _approach(foe, sin(foe.phase * 0.8) * 6.0, sin(foe.phase * 1.1 + 1) * 2.6, 38.0, foe.spec.speed, dt)
     foe.fire -= dt * battle.tempo
     if foe.fire <= 0 and foe.z < 60:
-        foe.fire = 2.3
-        battle._shoot(foe, battle.ship.x, battle.ship.y, 34.0, 7.0)
+        foe.fire = 2.1
+        for side in (-1.0, 0.0, 1.0):
+            battle._shoot(foe, battle.ship.x + side * 1.9, battle.ship.y, 40.0, 7.0)
     if foe.clock > 32.0:
         foe.cargo = 1
 
@@ -949,12 +956,12 @@ def _bruiser(battle: Battle, foe: Foe, dt: float) -> None:
     _approach(foe, ship.x * 0.5 + sin(foe.phase * 0.6) * 2.5, ship.y * 0.4 + sin(foe.phase * 0.43) * 1.2, 27.0, foe.spec.speed * 1.6, dt, 0.05)
     foe.fire -= dt * battle.tempo
     if foe.fire <= 0 and foe.z < 50:
-        foe.fire = 2.9
+        foe.fire = 2.5
         spin = foe.phase
-        battle._shoot(foe, ship.x, ship.y, 27.0, 9.0, "slug")
-        for arm in range(4):
-            angle = spin + arm * TAU / 4
-            battle._shoot(foe, ship.x + cos(angle) * 2.0, ship.y + sin(angle) * 1.7, 27.0, 9.0, "slug")
+        battle._shoot(foe, ship.x, ship.y, 33.0, 9.0, "slug")
+        for arm in range(6):
+            angle = spin + arm * TAU / 6
+            battle._shoot(foe, ship.x + cos(angle) * 2.3, ship.y + sin(angle) * 2.0, 33.0, 9.0, "slug", SHIP_RADIUS, 0.12 * (arm % 2))
 
 
 _WEDGE = ((0.0, 0.0), (-2.7, 0.9), (2.7, 0.9), (-5.2, 1.9), (5.2, 1.9), (0.0, 2.4), (-2.6, -1.6), (2.6, -1.6))
@@ -992,7 +999,7 @@ def _lancer(battle: Battle, foe: Foe, dt: float) -> None:
         foe.tx += clamp(ship.x - foe.tx, -7.0 * dt, 7.0 * dt)
         foe.ty += clamp(ship.y - foe.ty, -7.0 * dt, 7.0 * dt)
     elif foe.clock >= 1.45:
-        battle.shots.append(Shot("beam", foe.x, foe.y, foe.z, foe.tx, foe.ty, STEP, 15.0, 0.85))
+        battle.shots.append(Shot("beam", foe.x, foe.y, foe.z, foe.tx, foe.ty, STEP, 15.0, 0.85, 0))
         battle.events.append(("beam", foe.x, foe.y, foe.z, foe.tx, foe.ty))
         foe.state, foe.fire = "in", 3.4
 
@@ -1008,9 +1015,9 @@ def _mote(battle: Battle, foe: Foe, dt: float) -> None:
     _approach(foe, squad.x + cos(angle) * radius, squad.y + sin(angle) * radius * 0.72, squad.z + sin(angle) * 3.0, 24.0, dt, 0.12)
     foe.fire -= dt * battle.tempo
     if foe.fire <= 0 and foe.z < 62:
-        foe.fire = battle.rng.between(2.6, 4.6)
-        tx, ty = battle._lead(foe, 33.0)
-        battle._shoot(foe, tx, ty, 33.0, 6.0, "note")
+        foe.fire = battle.rng.between(2.0, 3.6)
+        tx, ty = battle._lead(foe, 38.0)
+        battle._shoot(foe, tx, ty, 38.0, 6.0, "note")
 
 
 def _leech(battle: Battle, foe: Foe, dt: float) -> None:
@@ -1019,9 +1026,9 @@ def _leech(battle: Battle, foe: Foe, dt: float) -> None:
     _approach(foe, ship.x * 0.35 + sin(foe.phase * 0.7 + foe.seed * 6) * 4.0, ship.y * 0.3 + cos(foe.phase * 0.9) * 2.0, 30.0, foe.spec.speed * 1.5, dt)
     foe.fire -= dt * battle.tempo
     if foe.fire <= 0 and foe.z < 58:
-        foe.fire = 3.1
-        tx, ty = battle._lead(foe, 21.0)
-        battle._shoot(foe, tx, ty, 21.0, 5.0, "ion", 0.85)
+        foe.fire = 2.6
+        tx, ty = battle._lead(foe, 24.0)
+        battle._shoot(foe, tx, ty, 24.0, 5.0, "ion", 1.0)
 
 
 def _mirror(battle: Battle, foe: Foe, dt: float) -> None:
@@ -1031,8 +1038,9 @@ def _mirror(battle: Battle, foe: Foe, dt: float) -> None:
     foe.fire -= dt * battle.tempo
     if foe.fire <= 0 and foe.z < 60:
         foe.burst += 1
-        foe.fire = 0.2 if foe.burst % 4 else 1.7
-        battle._shoot(foe, foe.x, foe.y, 42.0, 8.0, "note")
+        foe.fire = 0.2 if foe.burst % 5 else 1.4
+        tx, ty = (ship.x, ship.y) if foe.burst % 2 else battle._lead(foe, 46.0)
+        battle._shoot(foe, tx, ty, 46.0, 8.0, "note")
 
 
 def _rock(battle: Battle, foe: Foe, dt: float) -> None:

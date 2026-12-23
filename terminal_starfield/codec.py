@@ -410,26 +410,37 @@ class CharEncoder:
         return frame
 
 
-class Line:
-    """A connection of known speed. Bytes wait in it, and what has not arrived is latency.
-
-    `room()` is what a frame may cost without the queue growing past `slack` seconds.
-    """
-
-    def __init__(self, bytes_per_second: float, slack: float = 0.05) -> None:
-        self.rate, self.slack = float(bytes_per_second), slack
-        self.queued = 0.0
-
-    def tick(self, seconds: float) -> None:
-        self.queued = max(0.0, self.queued - self.rate * seconds)
-
-    def room(self, seconds: float) -> int:
-        """Budget for one frame of this duration."""
-        return max(0, int(self.rate * (self.slack + seconds) - self.queued))
-
-    @property
-    def clear(self) -> bool:
-        return self.queued <= 0.0
-
-    def send(self, size: int) -> None:
-        self.queued += size
+def still(canvas: Canvas, unicode: bool = True, color: bool = True, colors: str = "true") -> str:
+    """A whole frame as rows of text with no cursor movement, for printing."""
+    cols, rows = canvas.cols, canvas.rows
+    if not unicode or not color:
+        flat = CharEncoder(cols, rows, color, unicode, colors)
+        flat.encode(canvas)
+        cells = [(glyph, ink, 0) for glyph, ink in flat.shown or []]
+    else:
+        exact = Encoder(cols, rows, colors)
+        exact.encode(canvas)
+        cells = []
+        for index in range(cols * rows):
+            a = index // cols * 2 * canvas.width + index % cols * 2
+            b = a + canvas.width
+            four = [exact.shown_pixels[i] for i in (a, a + 1, b, b + 1)]
+            if canvas.chars[index]:
+                cells.append((chr(canvas.chars[index]), canvas.inks[index], four[0]))
+                continue
+            back = four[0]
+            front = next((value for value in four if value != back), back)
+            cells.append((BLOCKS[sum(1 << i for i in range(4) if four[i] != back)], front, back))
+    lines = []
+    for row in range(rows):
+        line, last = [], None
+        for glyph, ink, paper in cells[row * cols:(row + 1) * cols]:
+            if color and (ink, paper) != last:
+                last = (ink, paper)
+                if colors == "256":
+                    line.append("\x1b[38;5;{};48;5;{}m".format(palette(ink)[0], palette(paper)[0]))
+                else:
+                    line.append("\x1b[38;2;{};{};{};48;2;{};{};{}m".format(*(value >> shift & 255 for value in (ink, paper) for shift in (0, 8, 16))))
+            line.append(glyph)
+        lines.append("".join(line) + ("\x1b[0m" if color else ""))
+    return "\n".join(lines)

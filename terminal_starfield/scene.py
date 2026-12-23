@@ -217,7 +217,7 @@ class Scene:
 
     # The frame
 
-    def render(self, run: Run, dt: float, layers: Sequence[str] = LAYERS, coarse: bool = False) -> bytes:
+    def render(self, run: Run, dt: float, layers: Sequence[str] = LAYERS, coarse: bool = False, showcase: str = "") -> bytes:
         """Draw the run's current battle, or the quiet sky between battles. Returns RGB0 bytes, two pixels per cell each way."""
         width, height = self.width, self.height
         battle = run.battle if run.phase == "battle" else None
@@ -269,6 +269,8 @@ class Scene:
                 self._fire(board, battle)
             if "hulls" in layers and battle.outcome != "lost":
                 self._ship(fine, board, battle, light, dt)
+        if showcase:
+            self._showcase(fine, board, showcase, light, dt)
         self._effects(board, dt, "light" in layers)
         glow = load(board.tobytes())
         self.trails += glow
@@ -495,6 +497,19 @@ class Scene:
             self._circle(board, x, y, near * 1.5, near * 1.15, SHIELD, 0.09, 44, battle.time)
         if ship.overheated:
             self._halo(board, x, y - 0.1 * near, near * 0.9, GUN, 0.35 + 0.2 * math.sin(battle.time * 30))
+
+    def _showcase(self, fine, board, hull: str, light: Light, dt: float) -> None:
+        """The chosen hull, turning slowly in front of the title's sky."""
+        self.pose += dt * 0.32
+        portrait = self.width < self.height * 0.9
+        x, y = (self.width * 0.5, self.height * 0.36) if portrait else (self.width * 0.72, self.height * 0.56)
+        scale = min(self.width * (0.30 if portrait else 0.15), self.height * 0.30)
+        yaw, pitch, roll = 0.65 + math.sin(self.pose) * 0.75, 0.30 + math.sin(self.pose * 0.7) * 0.10, -0.24 + math.sin(self.pose * 0.9) * 0.16
+        model = mesh(hull)
+        warm = Light(light.direction, light.color, tuple(a + 0.22 for a in light.ambient))    # type: ignore[arg-type]
+        stamp(fine, self.width * 2, draw(model, x, y, scale, yaw, pitch, roll, warm, (self.width, self.height)))     # type: ignore[arg-type]
+
+    pose = 0.0
 
     def _effects(self, board, dt: float, visible: bool) -> None:
         alive = []
