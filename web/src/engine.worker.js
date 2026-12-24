@@ -1,8 +1,9 @@
 // The unmodified terminal_starfield package on Pyodide, off the main thread.
 import bridge from './bridge.py?raw';
+import { files, version } from './pyodide.json';
 
-const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/';
-const FILES = { 'pyodide.asm.wasm': 9598218, 'python_stdlib.zip': 2545637, 'pyodide.asm.mjs': 1250344 };
+// pyodide.js puts these files on our own address when the page is built.
+const PYODIDE = `${self.location.origin}/pyodide/${version}/`;
 const LOG_DIR = '/home/pyodide/.local/share/terminal-starfield';
 const sources = import.meta.glob(['../../terminal_starfield/*.py', '!../../terminal_starfield/{cli,terminal,link,__main__}.py'], { query: '?raw', import: 'default', eager: true });
 
@@ -13,9 +14,9 @@ const post = (message) => self.postMessage(message);
 
 async function prefetch() {
   // Fill the HTTP cache with a byte count. loadPyodide then reads the same URLs from it.
-  const total = Object.values(FILES).reduce((sum, size) => sum + size, 0);
+  const total = Object.values(files).reduce((sum, { bytes }) => sum + bytes, 0);
   let received = 0;
-  await Promise.all(Object.keys(FILES).map(async (name) => {
+  await Promise.all(Object.keys(files).map(async (name) => {
     const response = await fetch(PYODIDE + name);
     if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
     const reader = response.body.getReader();

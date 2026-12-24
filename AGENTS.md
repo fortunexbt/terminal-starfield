@@ -79,6 +79,8 @@ through it yet, so say nothing in public about being closer than they are until 
 - `codec.py`: picture to terminal text under a byte budget. `link.py`: finds the budget from cursor reports.
 - `flight.py`: a run as a seed plus commands. `records.py`: the log on disk. `app.py`: screens and input.
 - `terminal.py`, `cli.py`: the real terminal. `web/src/bridge.py`: the browser's version of the same thing.
+- `web/pyodide.js`: puts the Pyodide files pinned in `web/src/pyodide.json` on our own address. The page asks no other site
+  for anything, and `web/test/page.mjs` checks it.
 
 ## After a change
 
