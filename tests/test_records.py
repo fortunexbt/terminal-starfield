@@ -5,10 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from terminal_starfield.cli import FlightRecorder
-from terminal_starfield.model import Simulation
-from terminal_starfield.records import FlightLogError, load_records, record_run
-from terminal_starfield.render import Renderer
+from terminal_starfield.app import App, Settings
+from terminal_starfield.records import FlightLogError, buy, load_records, record_run
 
 
 def result(index=0, score=100):
@@ -54,13 +52,38 @@ class FlightLogTests(unittest.TestCase):
                     record_run(self.path, entry)
                 self.assertEqual(self.path.read_bytes(), before)
 
-    def test_demo_completion_is_never_recorded_even_by_enabled_observer(self):
-        sim = Simulation(seed=7)
-        sim.start_run("campaign")
-        sim.state.demo = True
-        sim.state.screen = "victory"
-        FlightRecorder(self.path).observe(sim.state)
+    def finish(self, demo):
+        app = App(Settings(seed=5, mode="campaign", demo=demo, record_file=self.path))
+        app.run.phase = "won"
+        app.run.stops, app.run.bosses = 12, 3
+        app._finish()
+        return app
+
+    def test_a_flight_the_autopilot_touched_is_never_recorded(self):
+        self.assertIn("autopilot", self.finish(True).status)
         self.assertFalse(self.path.parent.exists())
+
+    def test_a_finished_flight_is_logged_pays_marks_and_opens_the_next_depth(self):
+        app = self.finish(False)
+        data = load_records(self.path)
+        self.assertEqual(data["history"][0]["outcome"], "victory")
+        self.assertGreater(app.marks, 0)
+        self.assertEqual(data["profile"]["marks"], app.marks)
+        self.assertEqual(data["profile"]["depth"], 1)
+
+    def test_marks_buy_a_module_once_and_never_below_zero(self):
+        record_run(self.path, result(), marks=30)
+        self.assertEqual(buy(self.path, "ghost", 25)["profile"]["marks"], 5)
+        self.assertEqual(buy(self.path, "ghost", 25)["profile"]["marks"], 5)
+        data = buy(self.path, "echo", 25)
+        self.assertEqual((data["profile"]["marks"], data["profile"]["owned"]), (5, ["ghost"]))
+
+    def test_a_version_4_log_opens_with_an_empty_hangar(self):
+        self.path.parent.mkdir()
+        entry = dict(result(), ruleset="4.0.0", route=["frontier", "veil"], accuracy=61.0, grazes=3, bosses=1)
+        self.path.write_text(json.dumps(dict(version=1, total_runs=9, best=entry, history=[entry])))
+        app = App(Settings(record_file=self.path))
+        self.assertEqual((app.log["total_runs"], app.profile["marks"], app.log_failed), (9, 0, False))
 
     def test_history_is_bounded_but_best_and_total_survive(self):
         for index in range(40):
@@ -122,30 +145,14 @@ class FlightLogTests(unittest.TestCase):
                         record_run(self.path, result(1))
                     self.assertEqual(self.path.read_text(), raw)
 
-    def test_oversized_log_keeps_runtime_and_title_rendering_available(self):
+    def test_a_damaged_log_leaves_the_game_playable_and_the_file_alone(self):
         self.path.parent.mkdir()
-        for field, value in (("seconds", 10 ** 400), ("seconds", 1e300),
-                             ("score", 10 ** 400), ("total_runs", 10 ** 400)):
-            with self.subTest(field=field, value=value):
-                data = dict(version=1, total_runs=1, best=result(), history=[result()])
-                target = data if field == "total_runs" else data["best"]
-                target[field] = value
-                raw = json.dumps(data)
-                self.path.write_text(raw)
-                recorder = FlightRecorder(self.path)
-                sim = Simulation(seed=7)
-                sim.show_title()
-                for screen in ("title", "game_over"):
-                    if screen == "game_over":
-                        sim.start_run("campaign")
-                        sim.state.screen = screen
-                    recorder.observe(sim.state)
-                    for width, height in ((20, 8), (80, 24)):
-                        frame = Renderer(unicode=False).frame(sim.state, width, height, color=False)
-                        self.assertEqual([len(line) for line in frame.splitlines()], [width] * height)
-                    self.assertEqual(sim.state.record_status, "FLIGHT LOG UNAVAILABLE")
-                self.assertTrue(recorder.failed)
-                self.assertEqual(self.path.read_text(), raw)
+        self.path.write_text('{"version": 1, "total_runs": ')
+        app = App(Settings(seed=7, record_file=self.path))
+        canvas = app.draw(100, 30, 0.03)
+        self.assertIn("unreadable", "".join(chr(c) for c in canvas.chars if c))
+        self.finish(False)
+        self.assertEqual(self.path.read_text(), '{"version": 1, "total_runs": ')
 
     def test_numeric_boundaries_and_arbitrary_integer_seeds_roundtrip(self):
         maximum = 2 ** 63 - 1

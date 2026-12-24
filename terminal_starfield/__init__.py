@@ -1,3 +1,3 @@
-"""Terminal Starfield: a zero-dependency deep-space flight console."""
+"""Terminal Starfield."""
 
-__version__ = "4.0.0"
+__version__ = "5.0.0"

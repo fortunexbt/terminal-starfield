@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Fly the runs the web page plays, and write them as compressed terminal text.
+
+    python3 tools/record_web.py            # everything in web/public/run
+    python3 tools/record_web.py wide tall  # only the opening
+
+The page plays wide.run.gz or tall.run.gz while Python loads, then Python flies the same run to the
+same frame and carries on. That only works if this file and web/src/bridge.py step the game alike.
+"""
+
+import gzip
+import json
+import os
+import sys
+
+sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.path.dirname(os.path.abspath(__file__))]
+from terminal_starfield.app import App, Settings  # noqa: E402
+from terminal_starfield.canvas import Canvas  # noqa: E402
+from terminal_starfield.codec import Encoder  # noqa: E402
+
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "public", "run")
+FPS = 30
+OPENING = dict(wide=(132, 40), tall=(46, 40))
+SEED, SPEED, SKIP, SECONDS, EVERY = 5, 128, 150, 30, 6
+
+
+def write(name, header, parts):
+    path = os.path.join(OUT, name + ".run.gz")
+    data = [json.dumps(header, separators=(",", ":")).encode() + b"\n"]
+    for part in parts:
+        part = part if isinstance(part, bytes) else part.encode()
+        data += [len(part).to_bytes(4, "little"), part]
+    os.makedirs(OUT, exist_ok=True)
+    with open(path, "wb") as out:
+        out.write(gzip.compress(b"".join(data), 9, mtime=0))
+    print("{:<24} {:>9,} bytes of text, {:>9,} compressed".format(name, sum(map(len, data)), os.path.getsize(path)), flush=True)
+
+
+def opening(name):
+    cols, rows = OPENING[name]
+    app = App(Settings(seed=SEED, mode="campaign", demo=True, record_file=None))
+    app.true_keys = True
+    parts, sizes, errors = [], [], []
+    for index in range(SKIP + SECONDS * FPS):
+        if index < SKIP - 14:
+            app.advance(1 / FPS)
+            if app.run.battle is not None:
+                app.run.battle.events.clear()
+            continue
+        if index < SKIP:
+            app.frame(1 / FPS, cols, rows, 1)
+            continue
+        if index == SKIP:
+            app.encoder = Encoder(cols, rows)
+        # The first frame is the whole picture. Everything after it is held to the line's speed.
+        parts.append(app.frame(1 / FPS, cols, rows, 0 if index == SKIP else SPEED * 1000 // FPS))
+        sizes.append(len(parts[-1].encode()))
+        if len(sizes) % EVERY == 1:
+            errors.append(round(app.encoder.error(app.canvas), 4))
+        if index == SKIP:
+            poster(name, app.encoder, cols, rows)
+    write(name, dict(cols=cols, rows=rows, seed=SEED, hull="vanguard", skill="expert", skip=SKIP, speed=SPEED, bytes=sizes, errors=errors, every=EVERY), parts)
+
+
+def poster(name, encoder, cols, rows):
+    """The first frame as a small PNG, for the moment before the script has run."""
+    from png import write_png
+    raw = bytearray()
+    for i in range(0, len(encoder.shown), 4):
+        raw += encoder.shown[i:i + 3]
+    write_png(os.path.join(OUT, name + ".png"), cols * 2, rows * 2, bytes(raw), 1)
+
+
+def still(faction, tall=False):
+    """A picture of one crew at work."""
+    cols, rows = (96, 48 if tall else 26)
+    app = App(Settings(seed=STILLS[faction], mode="campaign", demo=True, record_file=None))
+    run = app.run
+
+    def there():
+        battle = run.battle
+        return (run.phase == "battle" and battle and run.node.faction == faction and run.node.kind in ("fight", "elite")
+                and battle.time > 6 and sum(1 for foe in battle.foes if foe.z < 60) >= 3 and len(battle.shots) > 1)
+    while not there():
+        app.clock += 9
+        app.tick()
+        if run.battle is not None:
+            run.battle.events.clear()
+        if run.over:
+            raise SystemExit("no {} fight in that seed".format(faction))
+    app.quiet = True
+    app.pilot, pilot = app.pilot, None
+    for _ in range(30):
+        app.advance(1 / FPS)
+        canvas = app.draw(cols, rows, 1 / FPS)
+    picture = Canvas(cols, rows, app.scene.render(app.run, 0.0))
+    del canvas, pilot
+    write("still-{}{}".format(faction, "-tall" if tall else ""), dict(cols=cols, rows=rows), [Encoder(cols, rows).encode(picture)])
+
+
+STILLS = dict(wreckers=2, line=5, choir=11)
+
+
+def main():
+    wanted = sys.argv[1:] or ["wide", "tall", "stills"]
+    for name in ("wide", "tall"):
+        if name in wanted:
+            opening(name)
+    if "stills" in wanted:
+        for faction in STILLS:
+            still(faction)
+            still(faction, True)
+
+
+if __name__ == "__main__":
+    main()

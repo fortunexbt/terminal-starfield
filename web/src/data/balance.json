@@ -1,0 +1,85 @@
+{
+ "ruleset": "5.0",
+ "hull": "vanguard",
+ "first_seed": 1,
+ "show": {
+  "Moves power": "regular/routes/vanguard",
+  "Never moves it": "regular/fixed/vanguard",
+  "Slow, never moves it": "novice/fixed/vanguard"
+ },
+ "groups": {
+  "regular/routes/vanguard": {
+   "runs": 64,
+   "wins": 35,
+   "win_rate": 0.546875,
+   "margin": 0.122,
+   "reached": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.88,
+    0.88,
+    0.88,
+    0.86,
+    0.86,
+    0.55
+   ]
+  },
+  "regular/fixed/vanguard": {
+   "runs": 64,
+   "wins": 31,
+   "win_rate": 0.484375,
+   "margin": 0.122,
+   "reached": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.91,
+    0.91,
+    0.91,
+    0.91,
+    0.91,
+    0.77,
+    0.77,
+    0.77,
+    0.77,
+    0.77,
+    0.48
+   ]
+  },
+  "novice/fixed/vanguard": {
+   "runs": 32,
+   "wins": 4,
+   "win_rate": 0.125,
+   "margin": 0.115,
+   "reached": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.69,
+    0.66,
+    0.66,
+    0.66,
+    0.59,
+    0.38,
+    0.38,
+    0.34,
+    0.34,
+    0.31,
+    0.12
+   ]
+  }
+ },
+ "words": "The autopilot flew 160 campaigns in the Vanguard. With good reactions and moving power around it finished 35 of 64, and without moving power 31 of 64. That gap is too small to call. With slow reactions it finished 4 of 32. The flagships end most runs. A program is not a person, so your own odds will differ."
+}
