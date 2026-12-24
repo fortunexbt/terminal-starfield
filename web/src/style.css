@@ -127,6 +127,7 @@ footer p { max-width: 70ch; }
   .say { top: 22%; width: max-content; }
   .after { right: 12px; bottom: 12px; }
 }
+@media (max-width: 370px) { .name { white-space: normal; } }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
