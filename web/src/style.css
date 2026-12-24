@@ -1,6 +1,6 @@
-@import '@fontsource/b612/400.css';
-@import '@fontsource/b612/700.css';
-@import '@fontsource/b612-mono/400.css';
+@font-face { font-family: 'B612'; font-style: normal; font-weight: 400; font-display: swap; src: url('./fonts/b612-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'B612'; font-style: normal; font-weight: 700; font-display: swap; src: url('./fonts/b612-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'B612 Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('./fonts/b612-mono-latin-400-normal.woff2') format('woff2'); }
 
 :root {
   --night: #09070c;

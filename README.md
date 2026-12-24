@@ -1,8 +1,10 @@
 # Terminal Starfield
 
-A space roguelite drawn with text. It is written in Python with no dependencies, and it stays playable when the line between you and the machine is slow.
+A space roguelite drawn with text. It is written in Python, and it stays playable when the line between you and the machine is slow.
 
-[Play it in your browser](https://terminal-starfield.vercel.app). It is the same Python, running on Pyodide.
+**Zero dependencies.** The terminal game is Python and its standard library, with no third-party packages. The browser version runs on [Pyodide](https://pyodide.org), which is Python compiled for the browser, served from the page's own address and checked against a SHA-256 at every build. setuptools builds the package, and Vite and Playwright build and test the page.
+
+[Play it in your browser](https://terminal-starfield.vercel.app). It is the same Python.
 
 ![A ship fighting beside a ringed planet, drawn with coloured block characters](https://raw.githubusercontent.com/fortunexbt/terminal-starfield/main/docs/flight.png)
 
@@ -120,6 +122,8 @@ npm run dev        # http://localhost:4231
 
 Run `python3 tools/record_web.py` after any change to the rules, the renderer or the encoder. The recording has to match the code.
 
+`npm run dev` and `npm run build` first download the Pyodide files listed in [`web/src/pyodide.json`](web/src/pyodide.json) and stop if one doesn't match its SHA-256.
+
 ## Checks
 
 ```bash
@@ -129,4 +133,4 @@ python3 tools/balance.py --runs 100
 
 ## Licence
 
-[MIT](LICENSE). The page uses B612 and B612 Mono under the SIL Open Font License 1.1.
+[MIT](LICENSE). The page uses B612 and B612 Mono under the SIL Open Font License 1.1, with the files and licences in [web/src/fonts](web/src/fonts). It also serves [Pyodide 314.0.7](https://github.com/pyodide/pyodide/tree/314.0.7), unmodified, under the Mozilla Public License 2.0.

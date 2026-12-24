@@ -19,8 +19,10 @@ async function drive(engine, size) {
   const browser = await engines[engine].launch();
   const page = await (await browser.newContext(SIZES[size])).newPage();
   const errors = [];
+  const strangers = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  page.context().on('request', (request) => new globalThis.URL(request.url()).origin !== new globalThis.URL(URL).origin && strangers.push(request.url()));
   const name = `${engine} ${size}`;
   const shot = (part, options) => page.screenshot({ path: `${OUT}${engine}-${size}-${part}.png`, ...options });
   const state = () => page.evaluate(() => ({ frame: starfield.at, live: starfield.live, error: starfield.status.error, bytes: starfield.status.bytes, pilot: starfield.status.pilot, phase: starfield.status.phase }));
@@ -65,6 +67,7 @@ async function drive(engine, size) {
   }
   await page.waitForTimeout(600);
   await shot('page', { fullPage: true });
+  check(`${name} asks no other site for anything`, strangers.length === 0, strangers);
   check(`${name} has a quiet console`, errors.length === 0, errors);
   await browser.close();
 }

@@ -3,17 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --port 4231 --strictPort",
-    "build": "vite build",
+    "dev": "node pyodide.js && vite --port 4231 --strictPort",
+    "build": "node pyodide.js && vite build",
     "preview": "vite preview --port 4232 --strictPort",
     "test": "node test/page.mjs"
   },
   "devDependencies": {
     "playwright": "^1.66.1",
     "vite": "^8.3.5"
-  },
-  "dependencies": {
-    "@fontsource/b612": "^5.2.0",
-    "@fontsource/b612-mono": "^5.2.0"
   }
 }
